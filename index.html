@@ -119,17 +119,19 @@ label{display:block;font-size:14px;font-weight:500;margin:14px 0 4px}
 
 <div class="sheet" id="form" role="dialog" aria-modal="true" aria-labelledby="fTitle"><form class="pane" id="fForm">
 <div class="top"><h2 id="fTitle">Add spool</h2><button type="button" id="fClose">Cancel</button></div>
+<p class="meta" style="margin:12px 0 6px">Brand (pick before scanning, since most labels don't print it)</p>
+<div class="row" id="fBrands"><button type="button" class="chip" data-b="Inland">Inland</button><button type="button" class="chip" data-b="Bambu Lab">Bambu Lab</button><button type="button" class="chip" data-b="Sunlu">Sunlu</button><button type="button" class="chip" data-b="">Other</button></div>
 <div class="row" style="margin-top:14px"><button type="button" id="fScan" class="pri">Scan barcode</button><button type="button" id="fRead">Read label</button></div>
 <p class="meta" style="margin:6px 0 0">Scan the price-sticker barcode. If it's a new color, the camera reads the label and matches the color in the filament database.</p>
 <p class="meta" id="fScanMsg" aria-live="polite"></p>
 <details id="fRaw" hidden><summary class="meta">What the camera read</summary><pre id="fRawText" class="meta" style="white-space:pre-wrap;margin:6px 0 0"></pre></details>
-<label for="f-upc">Barcode</label><input id="f-upc" inputmode="numeric" placeholder="Scan, or type the SKU or UPC">
+<label for="f-upc">Barcode</label><input id="f-upc" autocapitalize="characters" autocomplete="off" placeholder="Scan, or type the SKU, UPC or code">
 <label for="f-brand">Brand</label><input id="f-brand" list="brands" value="Inland" required>
 <datalist id="brands"><option>Inland</option><option>Bambu Lab</option><option>Overture</option><option>eSun</option><option>Polymaker</option><option>Hatchbox</option><option>Sunlu</option></datalist>
 <label for="f-mat">Material</label><input id="f-mat" list="mats" value="PLA"><datalist id="mats"></datalist>
 <label for="f-color">Color</label><div class="row"><input id="f-color" placeholder="e.g. Galaxy Black" required><input id="f-hex" type="color" value="#2e6f8e" aria-label="Color swatch"></div>
 <div class="row" style="align-items:flex-end"><div style="flex:1 1 120px"><label for="f-temp">Print temp</label><input id="f-temp" placeholder="190-230°C"></div><div style="flex:1 1 120px"><label for="f-bed">Bed temp</label><input id="f-bed" placeholder="45-60°C"></div></div>
-<label for="f-upc2">UPC, optional</label><input id="f-upc2" inputmode="numeric" placeholder="From the spool sticker">
+<label for="f-upc2">UPC, optional</label><input id="f-upc2" autocapitalize="characters" autocomplete="off" placeholder="From the spool sticker">
 <label for="f-level">Amount left</label><select id="f-level"></select>
 <label for="f-notes">Notes, optional</label><textarea id="f-notes" rows="2" placeholder="Storage bin, print temps, etc."></textarea>
 <div class="foot"><button class="pri" type="submit">Save spool</button></div>
@@ -161,15 +163,16 @@ const LEVELS=[[100,'Full'],[75,'¾'],[50,'½'],[25,'¼'],[10,'Almost out']];
 const LEFT={100:'Full',75:'About ¾ left',50:'About half left',25:'About ¼ left',10:'Almost out'};
 const MATS=['PLA','PLA Basic','PLA+','PLA Matte','PLA Silk','PETG','TPU','ABS','ASA','Other'];
 const SEED={};
-const CAT_BRANDS=['inland'];   // Open Filament Database brand folders to load
+const CAT_BRANDS=['inland','bambu','sunlu'];   // Open Filament Database brands to load (folder name contains this)
 const OFD='OpenFilamentCollective/open-filament-database';
-const VERSION='v5';
+const VERSION='v7';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const hexOk=h=>/^#[0-9a-f]{6}$/i.test(h||'')?h:'#888888';
 const lvName=l=>(LEVELS.find(x=>x[0]===l)||[0,l+'%'])[1];
 const isLow=s=>!s.usedUp&&s.level<=25;
-const norm=s=>{const d=String(s||'').replace(/\D/g,'');return d.length>=4&&d.length<=14?d:''};
+const norm=s=>{const d=String(s||'').toUpperCase().replace(/[^A-Z0-9]/g,'');return d.length>=4&&d.length<=24?d:''};
+const ckey=c=>/^\d+$/.test(c)?c.replace(/^0+/,''):c;   // EAN/UPC with or without leading zero match
 let toastT=null;
 const toast=t=>{const e=$('toast');if(!t){e.hidden=true;return}e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>{e.hidden=true},6000)};
 const scanMsg=t=>{$('fScanMsg').textContent=t;toast(t)};
@@ -291,26 +294,33 @@ function openForm(s){
   editing=s?s.id:null;$('fMsg').textContent='';scanMsg('');$('fRaw').hidden=true;
   $('fTitle').textContent=s?'Edit spool #'+s.num:'Add spool';
   $('f-upc').value=s?s.barcode||'':'';
-  $('f-brand').value=s?s.brand:'Inland';$('f-mat').value=s?s.material:'PLA';
+  $('f-brand').value=s?s.brand:(localStorage.getItem('lastBrand')||'Inland');$('f-mat').value=s?s.material:'PLA';
   $('f-color').value=s&&!s.needsLookup?s.color:'';$('f-hex').value=s?hexOk(s.hex):'#2e6f8e';
   $('f-level').value=String(s&&LEVELS.some(x=>x[0]===s.level)?s.level:100);$('f-notes').value=s?s.notes||'':'';
   $('f-temp').value=s?s.printTemp||'':'';$('f-bed').value=s?s.bedTemp||'':'';$('f-upc2').value=s?s.upc||'':'';
   extra=s&&s.emptyWeight?{emptyWeight:s.emptyWeight}:{};
-  $('form').classList.add('on');$('fForm').scrollTop=0;
+  $('form').classList.add('on');$('fForm').scrollTop=0;markBrand();
 }
+function markBrand(){const b=$('f-brand').value.trim();document.querySelectorAll('#fBrands [data-b]').forEach(x=>x.setAttribute('aria-pressed',x.dataset.b?String(x.dataset.b===b):String(!['Inland','Bambu Lab','Sunlu'].includes(b))))}
+$('fBrands').addEventListener('click',e=>{const x=e.target.closest('[data-b]');if(!x)return;$('f-brand').value=x.dataset.b;if(!x.dataset.b)$('f-brand').focus();markBrand();try{if(x.dataset.b)localStorage.setItem('lastBrand',x.dataset.b)}catch{}});
+$('f-brand').addEventListener('input',markBrand);
+// guess the brand from a barcode's maker prefix (first 7 digits of an EAN/UPC)
+function brandFromCode(c){if(!catalog||!/^\d{12,14}$/.test(c))return '';const p=c.replace(/^0+/,'').slice(0,7);return catalog.prefix?.[p]||''}
 const closeForm=()=>{$('form').classList.remove('on');editing=null};
 function fill(k){
   if(k.brand)$('f-brand').value=k.brand;if(k.material)$('f-mat').value=k.material;if(k.color)$('f-color').value=k.color;if(k.hex)$('f-hex').value=hexOk(k.hex);
   if(k.printTemp)$('f-temp').value=k.printTemp;if(k.bedTemp)$('f-bed').value=k.bedTemp;if(k.upc)$('f-upc2').value=k.upc;
   if(k.emptyWeight)extra.emptyWeight=k.emptyWeight;
+  markBrand();
 }
 // returns true if the code was already known
 function applyCode(raw,quiet){
   const c=norm(raw);
   if(!c){scanMsg("That doesn't look like a barcode number. Type the digits printed under the barcode.");return false}
   $('f-upc').value=c;
-  const k=codes[c]||(c.length>=12&&catalog?.byUpc[c.replace(/^0/,'')]);
+  const k=codes[c]||catalog?.byUpc[ckey(c)];
   if(k){fill(k);scanMsg(`Matched: ${k.brand||'Inland'} ${k.material}, ${k.color}. Set the amount and save.`);return true}
+  const gb=brandFromCode(c);if(gb){$('f-brand').value=gb;markBrand()}
   if(!quiet)scanMsg('New barcode. Tap "Read label" and point at the label to fill it in, or type the details once.');
   return false;
 }
@@ -328,18 +338,22 @@ $('fForm').addEventListener('submit',async e=>{
   for(const c of [code,upc]){if(!c)continue;const k=codes[c];if(!k||JSON.stringify(k)!==JSON.stringify(nk)){try{await F.setDoc(ref('barcodes',c),nk)}catch(e){}}}
   if(code)spools.filter(s=>s.needsLookup&&s.barcode===code&&s.id!==editing).forEach(s=>patch(s.id,{...nk,needsLookup:false}));
   if(editing){const s=byId(editing);if(!s)return closeForm();const {id,...rest}=s;if(await save(editing,{...rest,...data}))closeForm();return}
+  try{localStorage.setItem('lastBrand',data.brand)}catch{}
   const num=nextNum();
   if(await save(num,{...data,num,grams:null,usedUp:false,tagged:false,created:Date.now()})){closeForm();$('fForm').reset();location.hash='spool-'+num}
 });
 
 // ---------- filament database (Open Filament Database on GitHub) ----------
-let catalog=null;const CAT_KEY='ofdcat_v1';
+let catalog=null;const CAT_KEY='ofdcat_v2';
 const capName=s=>String(s).replace(/[_-]+/g,' ').replace(/\b\w/g,c=>c.toUpperCase());
 async function pool(items,n,fn){let i=0;await Promise.all(Array.from({length:Math.min(n,items.length)},async()=>{while(i<items.length){const it=items[i++];await fn(it)}}))}
 function setCat(c){
   catalog={v:c.v,byUpc:{}};
-  c.v.forEach(x=>(x.gtins||[]).forEach(g=>{catalog.byUpc[g.replace(/^0+/,'')]=x}));
-  $('catMsg').textContent=`Tracker ${VERSION} · Filament database: ${c.v.length} colors (${CAT_BRANDS.map(capName).join(', ')}), updated ${new Date(c.at).toLocaleDateString()}.`;
+  c.v.forEach(x=>(x.gtins||[]).forEach(g=>{const k=norm(g);if(k)catalog.byUpc[ckey(k)]=x}));
+  catalog.brands=[...new Set(c.v.map(x=>x.brand))];
+  catalog.prefix={};c.v.forEach(x=>(x.gtins||[]).forEach(g=>{const d=String(g).replace(/\D/g,'').replace(/^0+/,'');if(d.length>=11)catalog.prefix[d.slice(0,7)]=x.brand}));
+  $('brands').innerHTML=[...new Set([...catalog.brands,'Inland','Bambu Lab','Sunlu','Overture','eSun','Polymaker','Hatchbox'])].map(b=>`<option>${esc(b)}</option>`).join('');
+  $('catMsg').textContent=`Tracker ${VERSION} · Filament database: ${c.v.length} colors (${catalog.brands.join(', ')}), updated ${new Date(c.at).toLocaleDateString()}.`;
 }
 async function loadCatalog(force){
   if(!force){try{const c=JSON.parse(localStorage.getItem(CAT_KEY)||'null');if(c&&c.v&&Date.now()-c.at<7*864e5){setCat(c);return}}catch{}}
@@ -349,7 +363,7 @@ async function loadCatalog(force){
     if(!Array.isArray(top))throw new Error(top.message||'GitHub error');
     const out=[];
     for(const b of CAT_BRANDS){
-      const d=top.find(x=>x.type==='dir'&&x.name.toLowerCase()===b);if(!d)continue;
+      for(const d of top.filter(x=>x.type==='dir'&&x.name.toLowerCase().replace(/[^a-z]/g,'').startsWith(b))){
       const tr=await (await fetch(`https://api.github.com/repos/${OFD}/git/trees/${d.sha}?recursive=1`)).json();
       const files=new Set((tr.tree||[]).map(x=>x.path));
       const vars=[...files].filter(p=>/^[^/]+\/[^/]+\/[^/]+\/variant\.json$/.test(p));
@@ -360,15 +374,15 @@ async function loadCatalog(force){
       await pool(vars,8,async vp=>{
         const base=vp.replace(/\/variant\.json$/,''),[mat,fil]=base.split('/');
         const [v,sz]=await Promise.all([raw(vp),files.has(base+'/sizes.json')?raw(base+'/sizes.json'):null]);
-        if(++done%10===0)$('catMsg').textContent=`Filament database: downloading ${done} of ${vars.length}…`;
+        if(++done%10===0)$('catMsg').textContent=`Filament database: downloading ${capName(d.name)} ${done} of ${vars.length}…`;
         if(!v||!v.name)return;
         const f=fils.get(mat+'/'+fil)||{},sizes=Array.isArray(sz)?sz:[];
         const s1=sizes.find(s=>s.filament_weight==1000&&String(s.diameter).startsWith('1.75'))||sizes.find(s=>s.filament_weight==1000)||sizes[0]||{};
-        const gt=[];sizes.forEach(s=>{for(const k of Object.keys(s))if(/gtin|ean|upc|barcode/i.test(k)&&s[k])gt.push(String(s[k]).replace(/\D/g,''))});
+        const gt=[];sizes.forEach(s=>{for(const k of Object.keys(s))if(/gtin|ean|upc|barcode|article/i.test(k)&&s[k])gt.push(String(s[k]))});
         const hex=Array.isArray(v.color_hex)?v.color_hex[0]:v.color_hex;
         out.push({brand:capName(d.name),material:f.name||capName(fil),folder:mat,color:v.name,hex:hex||'',gtins:gt,emptyWeight:s1.empty_spool_weight||null});
       });
-    }
+    }}
     if(!out.length)throw new Error('nothing found');
     const c={at:Date.now(),v:out};try{localStorage.setItem(CAT_KEY,JSON.stringify(c))}catch{}
     setCat(c);
@@ -385,24 +399,36 @@ function parseLabel(t){
   const T=t.replace(/[|]/g,'I'),r={};let m;
   if((m=T.match(/UPC\D{0,6}(\d[\d ]{10,15}\d)/i))){const d=m[1].replace(/\D/g,'');if(d.length>=12)r.upc=d.slice(0,13)}
   if((m=T.match(/SKU\D{0,10}(\d{5,7})/i)))r.sku=m[1];
-  if((m=T.match(/Print\s*Temp\w*\D{0,8}?(\d{3})\s*\D{0,3}?\s*[-–~]\s*(\d{3})/i)))r.printTemp=`${m[1]}-${m[2]}°C`;
+  if((m=T.match(/Print\w*\s*\)?\s*Temp\w*\D{0,8}?(\d{3})\s*\D{0,3}?\s*[-–~]\s*(\d{3})/i)))r.printTemp=`${m[1]}-${m[2]}°C`;
   if((m=T.match(/(?:Plate|Bed)\s*Temp\w*\D{0,8}?(\d{2,3})\s*\D{0,3}?\s*[-–~]\s*(\d{2,3})/i)))r.bedTemp=`${m[1]}-${m[2]}°C`;
   if((m=T.match(/Colou?r\s*[:\-]?\s*([A-Za-z][A-Za-z .'&-]{2,30})/)))r.color=tidy(m[1]);
-  else{const L=T.split(/\n/).map(x=>x.trim()).filter(Boolean),i=L.findIndex(l=>/net\s*w/i.test(l));if(i>0)r.color=tidy(L[i-1].replace(/\d+(\.\d+)?\s*mm/i,''))}
+  else{const L=T.split(/\n/).map(x=>x.trim()).filter(Boolean),i=L.findIndex(l=>/net\s*w/i.test(l));if(i>0&&!/\(|diameter/i.test(L[i-1]))r.color=tidy(L[i-1].replace(/\d+(\.\d+)?\s*mm/i,''))}
+  if((m=T.match(/Filament\s*Code\W{0,4}(\d{5})/i)))r.code=m[1];
+  // last resort: a plain colour word anywhere on the label (Sunlu "PETG Black", Bambu "Gray")
+  if(!r.color){const w=toks(T).find(x=>COLOR_WORDS[x]);if(w)r.color=tidy(w)}
   return r;
 }
 const nz=s=>String(s||'').toLowerCase().replace(/[^a-z0-9+]/g,'');
+const COLOR_WORDS={black:'#1b1b1b',white:'#f4f4f4',gray:'#8a8d91',grey:'#8a8d91',silver:'#c0c0c8',red:'#c62828',blue:'#1e5bb8',navy:'#1f2a5a',green:'#2e8b3e',yellow:'#f2c80f',orange:'#f07c1b',purple:'#6a3ea1',pink:'#f19cbb',brown:'#6d4c3d',beige:'#d8c8a8',gold:'#c9a227',bronze:'#8c6239',copper:'#b06a3b',cyan:'#14a3c7',teal:'#1d8a8a',magenta:'#c2187a',transparent:'#dfe6ea',clear:'#dfe6ea',natural:'#efe7d4',ivory:'#f3ecd8',olive:'#6b7a2a',lime:'#8bc34a',mint:'#9fe2c2',violet:'#7f4fc9',khaki:'#b9a66b',tan:'#c8a77a',cream:'#f3e9d2'};
 const toks=s=>String(s||'').toLowerCase().replace(/[^a-z0-9+ ]/g,' ').split(/\s+/).filter(Boolean).map(w=>w.replace(/s$/,''));
+function detectBrand(text){
+  if(!catalog)return '';const T=nz(text);
+  for(const b of catalog.brands){const w=nz(b.split(' ')[0]);if(w.length>=4&&T.includes(w))return b}
+  return '';
+}
 function matchCatalog(info,text){
   if(!catalog)return null;
-  if(info.upc){const x=catalog.byUpc[info.upc.replace(/^0+/,'')];if(x)return {...x,how:'UPC'}}
-  const T=nz(text),tt=new Set(toks(text)),col=nz(info.color);
+  const formBrand=$('f-brand').value.trim();
+  const brand=info.brand||detectBrand(text)||(catalog.brands.includes(formBrand)?formBrand:'');
+  if(info.upc){const x=catalog.byUpc[ckey(info.upc)];if(x)return {...x,how:'UPC'}}
+  const W=' '+toks(text).join(' ')+' ',tt=new Set(toks(text)),col=nz(info.color);
   let best=null,bs=0;
   for(const x of catalog.v){
+    if(brand&&x.brand!==brand)continue;
     const cn=nz(x.color);if(cn.length<3)continue;
     let s=0;
     if(col&&cn===col)s+=20;else if(col&&(col.includes(cn)||cn.includes(col)))s+=10;
-    if(T.includes(cn))s+=8+cn.length/10;
+    if(W.includes(' '+toks(x.color).join(' ')+' '))s+=8+cn.length/10;
     if(!s)continue;
     const ft=toks(x.material).filter(w=>w!=='pla'),hit=ft.filter(w=>tt.has(w)).length;
     s+=hit*4-(ft.length-hit)*2;
@@ -414,13 +440,28 @@ function matchCatalog(info,text){
 function labelMaterial(text){
   const t=new Set(toks(text));
   if(t.has('matte'))return 'PLA Matte';if(t.has('silk'))return 'PLA Silk';if(t.has('petg'))return 'PETG';if(t.has('tpu'))return 'TPU';
-  if(t.has('abs'))return 'ABS';if(t.has('asa'))return 'ASA';if(/pla\s*\+|pla\s*plu/i.test(text))return 'PLA+';if(t.has('basic'))return 'PLA Basic';if(t.has('pla'))return 'PLA';return '';
+  if(t.has('tough')||t.has('tough+'))return 'PLA Tough+';if(t.has('abs'))return 'ABS';if(t.has('asa'))return 'ASA';if(/pla\s*\+|pla\s*plu/i.test(text))return 'PLA+';if(t.has('basic'))return 'PLA Basic';if(t.has('pla'))return 'PLA';return '';
 }
-function grab(v,maxW,filter){const cv=document.createElement('canvas'),sc=Math.min(1,maxW/v.videoWidth);cv.width=Math.round(v.videoWidth*sc);cv.height=Math.round(v.videoHeight*sc);const g=cv.getContext('2d');g.filter=filter;g.drawImage(v,0,0,cv.width,cv.height);return cv}
+function grab(src,w,h,maxW,filter){const cv=document.createElement('canvas'),sc=Math.min(1,maxW/w);cv.width=Math.round(w*sc);cv.height=Math.round(h*sc);const g=cv.getContext('2d');g.filter=filter;g.drawImage(src,0,0,cv.width,cv.height);return cv}
+// Take a real still photo (the phone focuses for it); fall back to the live frame
+async function stillPhoto(){
+  const v=$('vid'),track=stream?.getVideoTracks()[0];
+  if(track&&'ImageCapture' in window){
+    try{
+      $('camMsg').textContent='Hold still… focusing';
+      try{await track.applyConstraints({advanced:[{focusMode:'single-shot'}]})}catch{}
+      const blob=await new ImageCapture(track).takePhoto();
+      const bmp=await createImageBitmap(blob);return {src:bmp,w:bmp.width,h:bmp.height};
+    }catch(e){}
+  }
+  return {src:v,w:v.videoWidth,h:v.videoHeight};
+}
 let lastText='';
 async function readLabel(){
   const v=$('vid');if(!stream||!v.videoWidth)return;
-  const shots=[grab(v,2400,'grayscale(1) contrast(1.5)'),grab(v,1600,'grayscale(1) contrast(2) brightness(1.1)')];
+  const ph=await stillPhoto();
+  const shots=[grab(ph.src,ph.w,ph.h,2400,'grayscale(1) contrast(1.5)'),grab(ph.src,ph.w,ph.h,1600,'grayscale(1) contrast(2) brightness(1.1)')];
+  ph.src.close?.();
   navigator.vibrate?.(40);closeCam();
   if(!$('form').classList.contains('on'))openForm(null);
   scanMsg(worker?'Reading label…':'Reading label… The first time downloads the text reader (about 10 MB), so give it a moment.');
@@ -441,7 +482,8 @@ async function readLabel(){
     m={...m,material:lm,color:info.color||m.color,emptyWeight:null};
   }
   if(m)fill({brand:m.brand,material:m.material,color:m.color,hex:m.hex,emptyWeight:m.emptyWeight});
-  else{if(info.color)$('f-color').value=info.color;if(lm)$('f-mat').value=lm}
+  else{if(info.color){$('f-color').value=info.color;const h=COLOR_WORDS[toks(info.color).slice(-1)[0]];if(h)$('f-hex').value=h}if(lm)$('f-mat').value=lm}
+  const bd=detectBrand(text);if(bd&&!m)$('f-brand').value=bd;
   if(info.printTemp)$('f-temp').value=info.printTemp;if(info.bedTemp)$('f-bed').value=info.bedTemp;
   const got=[m?`${m.brand} ${m.material}, ${m.color}`+(note?` (${note})`:` (database match by ${m.how})`):info.color?`color "${info.color}" (not in the database, so set the swatch yourself)`:null,info.printTemp&&`print ${info.printTemp}`,info.bedTemp&&`bed ${info.bedTemp}`,info.upc&&`UPC ${info.upc}`].filter(Boolean);
   scanMsg(got.length?'Read: '+got.join(' · ')+'. Check it, set the amount and save.':"Couldn't make out the label. Try again a little farther back so the whole sticker is in view, straight on, with good light. Tap \"What the camera read\" below to see what it saw.");
@@ -450,8 +492,8 @@ async function readLabel(){
 function lookupUpc(){
   const u=norm($('f-upc2').value);if(!u)return;
   const k=codes[u];if(k){fill(k);scanMsg(`UPC ${u}: already known, details filled in.`);return}
-  const x=catalog?.byUpc[u.replace(/^0+/,'')];
-  if(x){fill({brand:x.brand,material:x.material,color:x.color,hex:x.hex,emptyWeight:x.emptyWeight});scanMsg(`UPC ${u}: found ${x.brand} ${x.material}, ${x.color} in the filament database.`);return}
+  const x=catalog?.byUpc[ckey(u)];
+  if(x){fill({brand:x.brand,material:x.material,color:x.color,hex:x.hex,emptyWeight:x.emptyWeight});scanMsg(`Code ${u}: found ${x.brand} ${x.material}, ${x.color} in the filament database.`);return}
   scanMsg(catalog?`UPC ${u} isn't in the filament database yet. Use Read label, or fill it in once and the tracker will remember this UPC.`:'The filament database is still loading. Try again in a moment.');
 }
 $('f-upc2').addEventListener('change',lookupUpc);
@@ -463,10 +505,11 @@ let stream=null,scanTimer=null,zxReader=null,camMode='auto';
 let zx=null;const loadZx=()=>zx||(zx=new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js';s.onload=ok;s.onerror=no;document.head.appendChild(s)}));
 async function openCam(mode){
   camMode=mode;$('cam').classList.add('on');$('camTorch').hidden=true;
-  $('camMsg').textContent=mode==='label'?'Fill the screen with the label, then tap "Read label now"':'Point at the price-sticker barcode';
+  $('camMsg').textContent=mode==='label'?'Fill the screen with the label (tap it to focus), then tap "Read label now"':'Point at the price-sticker barcode';
   try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}},audio:false})}
   catch(e){$('camMsg').textContent='Camera blocked. Allow camera access for this site in Chrome settings, or tap "Type it".';return}
   const v=$('vid');v.srcObject=stream;await v.play().catch(()=>{});
+  try{await stream.getVideoTracks()[0].applyConstraints({advanced:[{focusMode:'continuous'}]})}catch{}
   try{if(stream.getVideoTracks()[0].getCapabilities?.().torch)$('camTorch').hidden=false}catch{}
   if(mode==='label')return;
   if('BarcodeDetector' in window){
@@ -482,8 +525,13 @@ async function onBarcode(code){
   camMode='label';stopDetect();navigator.vibrate?.(60);
   if(!$('form').classList.contains('on'))openForm(null);
   if(applyCode(code,true)){closeCam();return}
-  $('camMsg').textContent=`New SKU ${norm(code)}. Now point at the label on the spool, then tap "Read label now"`;
+  $('camMsg').textContent=`New SKU ${norm(code)}. Now point at the label on the spool (tap it to focus), then tap "Read label now"`;
 }
+$('vid').addEventListener('click',async e=>{
+  const t=stream?.getVideoTracks()[0];if(!t)return;const r=e.target.getBoundingClientRect();
+  try{await t.applyConstraints({advanced:[{pointsOfInterest:[{x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height}],focusMode:'single-shot'}]})}catch{}
+  try{await t.applyConstraints({advanced:[{focusMode:'continuous'}]})}catch{}
+});
 let torch=false;
 $('camTorch').addEventListener('click',async()=>{try{torch=!torch;await stream.getVideoTracks()[0].applyConstraints({advanced:[{torch}]})}catch{}});
 $('camRead').addEventListener('click',()=>readLabel());
