@@ -17,14 +17,34 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 [hidden]{display:none!important}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
-header{padding:0 0 16px}
+header{padding:0 0 8px}
 .tab{display:inline-block;background:var(--red);color:#fff;font-weight:600;font-size:14px;padding:6px 12px}
 .hrow{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap}
-header h1{font-size:clamp(32px,6vw,48px);margin:18px 0 6px}
+header h1{font-size:clamp(28px,5vw,40px);margin:12px 0 2px}
 #sum{color:var(--mute);margin:0}
 .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .bar input{flex:1 1 200px;min-height:44px;border:1px solid var(--line);border-radius:8px;padding:0 12px;background:var(--bg)}
-#mats{display:flex;flex-wrap:wrap;gap:6px;padding:12px 16px 16px;border-bottom:1px solid var(--line)}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:12px}
+.tabs button{border:0;border-bottom:3px solid transparent;border-radius:0;background:none;font-weight:600;color:var(--mute);padding:0 16px}
+.tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--red)}
+#filters{padding-bottom:12px;border-bottom:1px solid var(--line)}
+#filters select{flex:1 1 130px;min-height:44px;border:1px solid var(--line);border-radius:8px;padding:0 10px;background:var(--bg)}
+#filters input{flex:1 1 100%}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:22px}
+.kpi{background:var(--panel);border-radius:12px;padding:12px 14px}
+.kpi b{display:block;font:600 30px/1.1 "Source Serif 4",Georgia,serif}
+.kpi span{font-size:14px;color:var(--mute)}
+.kpi.warn b{color:var(--red)}
+.sgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:22px}
+.sbox h2{font-size:22px;margin-bottom:10px}
+.brow{display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr) auto;gap:10px;align-items:center;margin:6px 0;font-size:14px}
+.btrack{background:var(--panel);border-radius:6px;height:14px;overflow:hidden}
+.bfill{background:var(--slate);height:100%;border-radius:6px}
+.swl{display:flex;flex-wrap:wrap;gap:8px}
+.sw{display:flex;align-items:center;gap:6px;background:var(--panel);border-radius:999px;padding:4px 10px 4px 4px;font-size:13px}
+.sw i{width:22px;height:22px;border-radius:50%;border:1px solid var(--line);flex:none}
+.lowl{list-style:none;padding:0;margin:0}
+.lowl li{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
 .chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 main{padding:20px 16px 48px}
 #grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px}
@@ -102,10 +122,16 @@ label{display:block;font-size:14px;font-weight:500;margin:14px 0 4px}
 <header class="wrap"><span class="tab">Filament</span>
 <div class="hrow"><h1>Filament shelf</h1><button id="outBtn" class="meta" style="border:0">Sign out</button></div>
 <p id="sum">Loading your spools…</p>
-<p class="meta" style="margin:4px 0 0"><span id="catMsg">Filament database: loading…</span> <button id="catBtn" class="meta" style="border:0;min-height:32px;padding:0 6px;text-decoration:underline">Refresh</button></p></header>
-<div class="wrap bar"><input id="q" type="search" placeholder="Search color, brand, material, SKU" aria-label="Search spools"><button id="lowBtn" class="chip" aria-pressed="false">Low only</button><button id="tagBtn" class="chip" aria-pressed="false">Needs sticker</button><button id="inBtn" class="chip" aria-pressed="false">In printer</button><button id="readBtn" hidden>Tap a sticker</button></div>
-<div class="wrap" id="mats"></div>
+</header>
+<div class="wrap tabs" role="tablist"><button id="tabShelf" role="tab" aria-selected="true">Shelf</button><button id="tabStats" role="tab" aria-selected="false">Stats</button></div>
+<div id="shelfView">
+<div class="wrap bar" id="filters"><input id="q" type="search" placeholder="Search color, brand, material, SKU" aria-label="Search spools">
+<select id="fShow" aria-label="Show"><option value="all">All spools</option><option value="low">Running low</option><option value="in">In printer</option><option value="tag">Needs sticker</option><option value="lookup">Unknown barcodes</option><option value="used">Used up</option></select>
+<select id="fMatSel" aria-label="Material"></select><select id="fBrandSel" aria-label="Brand"></select><button id="readBtn" hidden>Tap a sticker</button></div>
 <main class="wrap"><section id="printer"></section><section id="pend" hidden></section><div id="grid"></div><p id="status" class="meta"></p><div style="height:72px"></div></main>
+</div>
+<main class="wrap" id="statsView" hidden><div id="stats"></div>
+<p class="meta" style="margin:24px 0 72px"><span id="catMsg">Filament database: loading…</span> <button id="catBtn" class="meta" style="border:0;min-height:32px;padding:0 6px;text-decoration:underline">Refresh</button></p></main>
 <button id="fab" class="pri">+ Scan spool</button>
 </div>
 
@@ -178,7 +204,7 @@ const MATS=['PLA','PLA Basic','PLA+','PLA Matte','PLA Silk','PETG','TPU','ABS','
 const SEED={};
 const CAT_BRANDS=['inland','bambu','sunlu'];   // Open Filament Database brands to load (folder name contains this)
 const OFD='OpenFilamentCollective/open-filament-database';
-const VERSION='v8';
+const VERSION='v9';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const hexOk=h=>/^#[0-9a-f]{6}$/i.test(h||'')?h:'#888888';
@@ -194,7 +220,7 @@ const BASE=location.origin+location.pathname;
 const link=s=>BASE+'#spool-'+s.num;
 
 let F=null,auth=null,fs=null,uid=null,unsub=[];
-let spools=[],codes={...SEED},ready=false,mat='All',lowOnly=false,tagOnly=false,inOnly=false,slotArm=null,cur=null,editing=null,delArm=false;
+let spools=[],codes={...SEED},ready=false,mat='All',brandF='All',show='all',tab='shelf',slotArm=null,cur=null,editing=null,delArm=false;
 
 $('mats').innerHTML=MATS.map(m=>`<option>${m}</option>`).join('');
 let extra={};   // empty-spool weight etc. carried from a database match into the saved spool
@@ -260,19 +286,58 @@ function render(){
   $('pend').hidden=!pend.length;
   $('pend').innerHTML=pend.length?`<h2>Unknown barcodes</h2><p class="meta">Open each one and fill in its details. Every spool with that barcode will fill in from then on.</p><div class="plist">${pend.map(s=>`<button data-id="${esc(s.id)}">#${esc(s.num)} · ${esc(s.barcode||'')}</button>`).join('')}</div>`:'';
   $('sum').textContent=`${act.length} spool${act.length===1?'':'s'} on the shelf · ${low.length} running low`;
-  const ms=['All',...new Set(act.map(s=>s.material))];
-  if(!ms.includes(mat))mat='All';
-  $('mats').innerHTML=ms.map(m=>`<button class="chip" data-m="${esc(m)}" aria-pressed="${m===mat}">${esc(m)}</button>`).join('');
+  const opts=(id,all,vals,cur)=>{const v=[...new Set(vals)].filter(Boolean).sort();if(cur!=='All'&&!v.includes(cur))cur='All';
+    $(id).innerHTML=`<option value="All">${all}</option>`+v.map(x=>`<option${x===cur?' selected':''}>${esc(x)}</option>`).join('');$(id).value=cur;return cur};
+  mat=opts('fMatSel','All materials',spools.map(s=>s.material),mat);
+  brandF=opts('fBrandSel','All brands',spools.map(s=>s.brand),brandF);
   const q=$('q').value.trim().toLowerCase();
-  const list=act.filter(s=>(mat==='All'||s.material===mat)&&(!lowOnly||isLow(s))&&(!tagOnly||!s.tagged)&&(!inOnly||s.slot)&&(!q||[s.brand,s.material,s.color,s.notes,'#'+s.num,s.barcode].join(' ').toLowerCase().includes(q)))
-    .sort((a,b)=>String(a.material).localeCompare(b.material)||String(a.color).localeCompare(b.color));
-  let html=list.length?list.map(cardHtml).join(''):`<div class="empty">${act.length?'No spools match.':'No spools yet. Tap <b>+ Scan spool</b> to add your first one.'}</div>`;
-  if(q)html+=spools.filter(s=>s.usedUp&&('#'+s.num+' '+s.barcode).toLowerCase().includes(q)).map(cardHtml).join('');
-  $('grid').innerHTML=html;
+  const base=show==='used'?spools.filter(s=>s.usedUp):act;
+  const list=base.filter(s=>(mat==='All'||s.material===mat)&&(brandF==='All'||s.brand===brandF)
+      &&(show!=='low'||isLow(s))&&(show!=='tag'||!s.tagged)&&(show!=='in'||s.slot)&&(show!=='lookup'||s.needsLookup)
+      &&(!q||[s.brand,s.material,s.color,s.notes,'#'+s.num,s.barcode,s.upc].join(' ').toLowerCase().includes(q)))
+    .sort((a,b)=>show==='in'?(+a.slot)-(+b.slot):String(a.material).localeCompare(b.material)||String(a.color).localeCompare(b.color));
+  $('grid').innerHTML=list.length?list.map(cardHtml).join(''):`<div class="empty">${spools.length?'No spools match these filters.':'No spools yet. Tap <b>+ Scan spool</b> to add your first one.'}</div>`;
   const used=spools.length-act.length;
-  $('status').textContent=used?`${used} used-up spool${used===1?'':'s'} hidden. Search a number to find one.`:'';
+  $('status').textContent=used&&show!=='used'?`${used} used-up spool${used===1?'':'s'} hidden. Choose "Used up" in the first dropdown to see them.`:'';
+  renderStats();
   if(cur)showDetail(cur);
 }
+
+// ---------- stats tab ----------
+const estG=s=>s.usedUp?0:(s.grams!=null&&s.grams!==''&&s.emptyWeight)?Math.max(0,s.grams-s.emptyWeight):Math.round((+s.level||0)/100*1000);
+const kg=g=>(g/1000).toFixed(g>=10000?0:1);
+function bars(rows){const mx=Math.max(1,...rows.map(r=>r.g));
+  return rows.map(r=>`<div class="brow"><span>${esc(r.k)}</span><div class="btrack"><div class="bfill" style="width:${(r.g/mx*100).toFixed(1)}%"></div></div><span class="meta">${r.n} · ${kg(r.g)} kg</span></div>`).join('')}
+function group(list,key){const m=new Map();list.forEach(s=>{const k=s[key]||'Unknown',o=m.get(k)||{k,n:0,g:0};o.n++;o.g+=estG(s);m.set(k,o)});return [...m.values()].sort((a,b)=>b.g-a.g||b.n-a.n)}
+function renderStats(){
+  if(tab!=='stats'||!ready)return;
+  const act=spools.filter(s=>!s.usedUp),low=act.filter(isLow),tot=act.reduce((a,s)=>a+estG(s),0);
+  const inP=act.filter(s=>s.slot).length,noTag=act.filter(s=>!s.tagged).length,used=spools.length-act.length;
+  const cols=new Map();act.forEach(s=>{const k=(s.color||'?')+'|'+hexOk(s.hex);const o=cols.get(k)||{c:s.color,h:hexOk(s.hex),n:0};o.n++;cols.set(k,o)});
+  const lowest=[...act].sort((a,b)=>estG(a)-estG(b)).slice(0,6);
+  $('stats').innerHTML=!act.length&&!used?'<div class="empty">Add some spools to see stats.</div>':`
+  <div class="kpis">
+    <div class="kpi"><b>${act.length}</b><span>spools on the shelf</span></div>
+    <div class="kpi"><b>${kg(tot)} kg</b><span>filament on hand, est.</span></div>
+    <div class="kpi${low.length?' warn':''}"><b>${low.length}</b><span>running low</span></div>
+    <div class="kpi"><b>${inP}/4</b><span>in the printer</span></div>
+    <div class="kpi"><b>${noTag}</b><span>need a sticker</span></div>
+    <div class="kpi"><b>${used}</b><span>used up</span></div>
+  </div>
+  <div class="sgrid">
+    <section class="sbox"><h2>By brand</h2>${bars(group(act,'brand'))}</section>
+    <section class="sbox"><h2>By material</h2>${bars(group(act,'material'))}</section>
+    <section class="sbox"><h2>Lowest spools</h2><ul class="lowl">${lowest.map(s=>`<li><span><a href="#spool-${esc(s.num)}" style="color:inherit">#${esc(s.num)} ${esc(s.color)}</a> <span class="meta">${esc(s.brand)} ${esc(s.material)}</span></span><span class="${isLow(s)?'low':'meta'}">≈${estG(s)} g</span></li>`).join('')}</ul></section>
+    <section class="sbox"><h2>Colors</h2><div class="swl">${[...cols.values()].sort((a,b)=>b.n-a.n||String(a.c).localeCompare(b.c)).map(c=>`<span class="sw"><i style="background:${c.h}"></i>${esc(c.c)}${c.n>1?` ×${c.n}`:''}</span>`).join('')}</div></section>
+  </div>
+  <p class="meta" style="margin-top:18px">Filament amounts use your scale reading minus the empty spool when you've weighed a spool, otherwise the Full / ¾ / ½ / ¼ level of a 1 kg spool.</p>`;
+}
+function setTab(t){tab=t;try{localStorage.setItem('tab',t)}catch{}
+  $('tabShelf').setAttribute('aria-selected',t==='shelf');$('tabStats').setAttribute('aria-selected',t==='stats');
+  $('shelfView').hidden=t!=='shelf';$('statsView').hidden=t!=='stats';$('fab').hidden=t!=='shelf';renderStats()}
+$('tabShelf').addEventListener('click',()=>setTab('shelf'));
+$('tabStats').addEventListener('click',()=>setTab('stats'));
+try{if(localStorage.getItem('tab')==='stats')setTab('stats')}catch{}
 
 function route(){
   const m=location.hash.match(/^#spool-(\d+)$/);
@@ -588,9 +653,9 @@ $('dTag').addEventListener('click',()=>{const s=byId(cur);if(s)patch(cur,{tagged
 // ---------- other events ----------
 $('grid').addEventListener('click',e=>{const c=e.target.closest('.card');const s=c&&byId(c.dataset.id);if(s)location.hash='spool-'+s.num});
 $('pend').addEventListener('click',e=>{const b=e.target.closest('[data-id]');const s=b&&byId(b.dataset.id);if(s)location.hash='spool-'+s.num});
-$('mats').addEventListener('click',e=>{const b=e.target.closest('[data-m]');if(b){mat=b.dataset.m;render()}});
-$('lowBtn').addEventListener('click',()=>{lowOnly=!lowOnly;$('lowBtn').setAttribute('aria-pressed',lowOnly);render()});
-$('tagBtn').addEventListener('click',()=>{tagOnly=!tagOnly;$('tagBtn').setAttribute('aria-pressed',tagOnly);render()});
+$('fMatSel').addEventListener('change',e=>{mat=e.target.value;render()});
+$('fBrandSel').addEventListener('change',e=>{brandF=e.target.value;render()});
+$('fShow').addEventListener('change',e=>{show=e.target.value;render()});
 $('q').addEventListener('input',render);
 $('fClose').addEventListener('click',closeForm);
 $('dClose').addEventListener('click',()=>{history.replaceState(null,'',location.pathname);route()});
@@ -620,7 +685,6 @@ $('dSlots').addEventListener('click',async e=>{
   await patch(s.id,{slot:n});
   navigator.vibrate?.(40);
 });
-$('inBtn').addEventListener('click',()=>{inOnly=!inOnly;$('inBtn').setAttribute('aria-pressed',inOnly);render()});
 $('printer').addEventListener('click',e=>{const b=e.target.closest('[data-id]');const s=b&&byId(b.dataset.id);if(s)location.hash='spool-'+s.num});
 $('dDel').addEventListener('click',async()=>{
   const s=byId(cur);if(!s)return;
