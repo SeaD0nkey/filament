@@ -91,7 +91,8 @@ label{display:block;font-size:14px;font-weight:500;margin:14px 0 4px}
 <div id="app" hidden>
 <header class="wrap"><span class="tab">Filament</span>
 <div class="hrow"><h1>Filament shelf</h1><button id="outBtn" class="meta" style="border:0">Sign out</button></div>
-<p id="sum">Loading your spools…</p></header>
+<p id="sum">Loading your spools…</p>
+<p class="meta" style="margin:4px 0 0"><span id="catMsg">Filament database: loading…</span> <button id="catBtn" class="meta" style="border:0;min-height:32px;padding:0 6px;text-decoration:underline">Refresh</button></p></header>
 <div class="wrap bar"><input id="q" type="search" placeholder="Search color, brand, material, SKU" aria-label="Search spools"><button id="lowBtn" class="chip" aria-pressed="false">Low only</button><button id="tagBtn" class="chip" aria-pressed="false">Needs sticker</button><button id="readBtn" hidden>Tap a sticker</button></div>
 <div class="wrap" id="mats"></div>
 <main class="wrap"><section id="pend" hidden></section><div id="grid"></div><p id="status" class="meta"></p><div style="height:72px"></div></main>
@@ -118,13 +119,16 @@ label{display:block;font-size:14px;font-weight:500;margin:14px 0 4px}
 
 <div class="sheet" id="form" role="dialog" aria-modal="true" aria-labelledby="fTitle"><form class="pane" id="fForm">
 <div class="top"><h2 id="fTitle">Add spool</h2><button type="button" id="fClose">Cancel</button></div>
-<div class="row" style="margin-top:14px"><button type="button" id="fScan" class="pri">Scan barcode</button><span class="meta">Live camera. On Inland boxes, aim at the striped SKU barcode.</span></div>
+<div class="row" style="margin-top:14px"><button type="button" id="fScan" class="pri">Scan barcode</button><button type="button" id="fRead">Read label</button></div>
+<p class="meta" style="margin:6px 0 0">Scan the price-sticker barcode. If it's a new color, the camera reads the label and matches the color in the filament database.</p>
 <p class="meta" id="fScanMsg" aria-live="polite"></p>
 <label for="f-upc">Barcode</label><input id="f-upc" inputmode="numeric" placeholder="Scan, or type the SKU or UPC">
 <label for="f-brand">Brand</label><input id="f-brand" list="brands" value="Inland" required>
 <datalist id="brands"><option>Inland</option><option>Bambu Lab</option><option>Overture</option><option>eSun</option><option>Polymaker</option><option>Hatchbox</option><option>Sunlu</option></datalist>
-<label for="f-mat">Material</label><select id="f-mat"></select>
+<label for="f-mat">Material</label><input id="f-mat" list="mats" value="PLA"><datalist id="mats"></datalist>
 <label for="f-color">Color</label><div class="row"><input id="f-color" placeholder="e.g. Galaxy Black" required><input id="f-hex" type="color" value="#2e6f8e" aria-label="Color swatch"></div>
+<div class="row" style="align-items:flex-end"><div style="flex:1 1 120px"><label for="f-temp">Print temp</label><input id="f-temp" placeholder="190-230°C"></div><div style="flex:1 1 120px"><label for="f-bed">Bed temp</label><input id="f-bed" placeholder="45-60°C"></div></div>
+<label for="f-upc2">UPC, optional</label><input id="f-upc2" inputmode="numeric" placeholder="From the spool sticker">
 <label for="f-level">Amount left</label><select id="f-level"></select>
 <label for="f-notes">Notes, optional</label><textarea id="f-notes" rows="2" placeholder="Storage bin, print temps, etc."></textarea>
 <div class="foot"><button class="pri" type="submit">Save spool</button></div>
@@ -135,7 +139,7 @@ label{display:block;font-size:14px;font-weight:500;margin:14px 0 4px}
 <video id="vid" playsinline muted></video>
 <div class="guide"></div>
 <p id="camMsg">Point at the striped barcode</p>
-<div class="ctl"><button id="camTorch" hidden>Light</button><button id="camType">Type it instead</button><button id="camClose">Cancel</button></div>
+<div class="ctl"><button id="camTorch" hidden>Light</button><button id="camRead">Read label now</button><button id="camType">Type it</button><button id="camClose">Cancel</button></div>
 </div>
 
 <script type="module">
@@ -153,8 +157,10 @@ const FIREBASE_CONFIG = {
 const FB='https://www.gstatic.com/firebasejs/10.12.2/';
 const LEVELS=[[100,'Full'],[75,'¾'],[50,'½'],[25,'¼'],[10,'Almost out']];
 const LEFT={100:'Full',75:'About ¾ left',50:'About half left',25:'About ¼ left',10:'Almost out'};
-const MATS=['PLA','PLA+','PLA Matte','PLA Silk','PETG','TPU','ABS','ASA','Other'];
-const SEED={'518183':{brand:'Inland',material:'PLA Matte',color:'Army Beige',hex:'#b8a882'}};
+const MATS=['PLA','PLA Basic','PLA+','PLA Matte','PLA Silk','PETG','TPU','ABS','ASA','Other'];
+const SEED={};
+const CAT_BRANDS=['inland'];   // Open Filament Database brand folders to load
+const OFD='OpenFilamentCollective/open-filament-database';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const hexOk=h=>/^#[0-9a-f]{6}$/i.test(h||'')?h:'#888888';
@@ -169,7 +175,8 @@ const link=s=>BASE+'#spool-'+s.num;
 let F=null,auth=null,fs=null,uid=null,unsub=[];
 let spools=[],codes={...SEED},ready=false,mat='All',lowOnly=false,tagOnly=false,cur=null,editing=null,delArm=false;
 
-$('f-mat').innerHTML=MATS.map(m=>`<option>${m}</option>`).join('');
+$('mats').innerHTML=MATS.map(m=>`<option>${m}</option>`).join('');
+let extra={};   // empty-spool weight etc. carried from a database match into the saved spool
 $('f-level').innerHTML=LEVELS.map(([v,n])=>`<option value="${v}">${n}</option>`).join('');
 
 // ---------- setup & sign-in ----------
@@ -255,8 +262,9 @@ function showDetail(id){
   $('dNum').textContent='Spool #'+s.num;
   $('dSvg').innerHTML=spoolSvg(s.hex,s.usedUp?0:s.level);
   $('dTitle').textContent=s.color;
-  $('dSub').textContent=`${s.brand} ${s.material}`+(s.barcode?` · barcode ${s.barcode}`:'')+(s.notes?` · ${s.notes}`:'');
-  $('dLeft').textContent=(s.usedUp?'Used up':(LEFT[s.level]||s.level+'% left'))+(s.grams!=null&&s.grams!==''?` · last reading ${s.grams} g`:'')+(s.updated?` · updated ${new Date(s.updated).toLocaleDateString()}`:'');
+  $('dSub').textContent=`${s.brand} ${s.material}`+(s.printTemp?` · print ${s.printTemp}`:'')+(s.bedTemp?` · bed ${s.bedTemp}`:'')+(s.barcode?` · SKU ${s.barcode}`:'')+(s.upc?` · UPC ${s.upc}`:'')+(s.notes?` · ${s.notes}`:'');
+  const net=(s.grams!=null&&s.grams!==''&&s.emptyWeight)?Math.max(0,s.grams-s.emptyWeight):null;
+  $('dLeft').textContent=(s.usedUp?'Used up':(LEFT[s.level]||s.level+'% left'))+(s.grams!=null&&s.grams!==''?` · scale ${s.grams} g`+(net!=null?` (about ${net} g of filament)`:''):'')+(s.updated?` · updated ${new Date(s.updated).toLocaleDateString()}`:'');
   $('dLeft').className=isLow(s)?'low':'';
   $('dLv').innerHTML=LEVELS.map(([v,n])=>`<button data-l="${v}" aria-pressed="${!s.usedUp&&s.level===v}">${n}</button>`).join('');
   if(document.activeElement!==$('d-grams')&&$('d-grams').value==='')$('d-grams').value=s.grams??'';
@@ -281,17 +289,25 @@ function openForm(s){
   $('f-brand').value=s?s.brand:'Inland';$('f-mat').value=s?s.material:'PLA';
   $('f-color').value=s&&!s.needsLookup?s.color:'';$('f-hex').value=s?hexOk(s.hex):'#2e6f8e';
   $('f-level').value=String(s&&LEVELS.some(x=>x[0]===s.level)?s.level:100);$('f-notes').value=s?s.notes||'':'';
+  $('f-temp').value=s?s.printTemp||'':'';$('f-bed').value=s?s.bedTemp||'':'';$('f-upc2').value=s?s.upc||'':'';
+  extra=s&&s.emptyWeight?{emptyWeight:s.emptyWeight}:{};
   $('form').classList.add('on');$('fForm').scrollTop=0;
 }
 const closeForm=()=>{$('form').classList.remove('on');editing=null};
-function fill(k){$('f-brand').value=k.brand||'Inland';if(MATS.includes(k.material))$('f-mat').value=k.material;$('f-color').value=k.color||'';$('f-hex').value=hexOk(k.hex)}
-function applyCode(raw){
+function fill(k){
+  if(k.brand)$('f-brand').value=k.brand;if(k.material)$('f-mat').value=k.material;if(k.color)$('f-color').value=k.color;if(k.hex)$('f-hex').value=hexOk(k.hex);
+  if(k.printTemp)$('f-temp').value=k.printTemp;if(k.bedTemp)$('f-bed').value=k.bedTemp;if(k.upc)$('f-upc2').value=k.upc;
+  if(k.emptyWeight)extra.emptyWeight=k.emptyWeight;
+}
+// returns true if the code was already known
+function applyCode(raw,quiet){
   const c=norm(raw);
-  if(!c){scanMsg("That doesn't look like a barcode number. Type the digits printed under the barcode.");return}
+  if(!c){scanMsg("That doesn't look like a barcode number. Type the digits printed under the barcode.");return false}
   $('f-upc').value=c;
-  const k=codes[c];
-  if(k){fill(k);scanMsg(`Matched: ${k.brand} ${k.material}, ${k.color}. Set the amount and save.`)}
-  else scanMsg('New barcode. Fill in the details once and every spool with this barcode will fill in from now on.');
+  const k=codes[c]||(c.length>=12&&catalog?.byUpc[c.replace(/^0/,'')]);
+  if(k){fill(k);scanMsg(`Matched: ${k.brand||'Inland'} ${k.material}, ${k.color}. Set the amount and save.`);return true}
+  if(!quiet)scanMsg('New barcode. Tap "Read label" and point at the label to fill it in, or type the details once.');
+  return false;
 }
 $('f-upc').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();applyCode($('f-upc').value)}});
 $('f-upc').addEventListener('input',e=>{if(e.inputType==='insertFromPaste')applyCode($('f-upc').value)});
@@ -300,47 +316,150 @@ $('f-upc').addEventListener('change',()=>{if($('f-upc').value.trim())applyCode($
 $('fForm').addEventListener('submit',async e=>{
   e.preventDefault();
   if(!ready){$('fMsg').textContent='Still syncing your list. Try again in a moment.';return}
-  const code=norm($('f-upc').value);
-  const data={brand:$('f-brand').value.trim()||'Inland',material:$('f-mat').value,color:$('f-color').value.trim(),hex:hexOk($('f-hex').value),level:+$('f-level').value,notes:$('f-notes').value.trim(),barcode:code||null,needsLookup:false,updated:Date.now()};
-  if(code){const k=codes[code],nk={brand:data.brand,material:data.material,color:data.color,hex:data.hex};if(!k||JSON.stringify(k)!==JSON.stringify(nk)){try{await F.setDoc(ref('barcodes',code),nk)}catch(e){}}
-    spools.filter(s=>s.needsLookup&&s.barcode===code&&s.id!==editing).forEach(s=>patch(s.id,{...nk,needsLookup:false}));}
+  const code=norm($('f-upc').value),upc=norm($('f-upc2').value);
+  const data={brand:$('f-brand').value.trim()||'Inland',material:$('f-mat').value.trim()||'PLA',color:$('f-color').value.trim(),hex:hexOk($('f-hex').value),level:+$('f-level').value,notes:$('f-notes').value.trim(),
+    printTemp:$('f-temp').value.trim(),bedTemp:$('f-bed').value.trim(),upc:upc||null,emptyWeight:extra.emptyWeight||null,barcode:code||null,needsLookup:false,updated:Date.now()};
+  const nk={brand:data.brand,material:data.material,color:data.color,hex:data.hex,printTemp:data.printTemp,bedTemp:data.bedTemp,upc:data.upc,emptyWeight:data.emptyWeight};
+  for(const c of [code,upc]){if(!c)continue;const k=codes[c];if(!k||JSON.stringify(k)!==JSON.stringify(nk)){try{await F.setDoc(ref('barcodes',c),nk)}catch(e){}}}
+  if(code)spools.filter(s=>s.needsLookup&&s.barcode===code&&s.id!==editing).forEach(s=>patch(s.id,{...nk,needsLookup:false}));
   if(editing){const s=byId(editing);if(!s)return closeForm();const {id,...rest}=s;if(await save(editing,{...rest,...data}))closeForm();return}
   const num=nextNum();
   if(await save(num,{...data,num,grams:null,usedUp:false,tagged:false,created:Date.now()})){closeForm();$('fForm').reset();location.hash='spool-'+num}
 });
 
-// ---------- live scanner ----------
-let stream=null,scanTimer=null,zxReader=null,onCode=null;
-let zx=null;const loadZx=()=>zx||(zx=new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js';s.onload=ok;s.onerror=no;document.head.appendChild(s)}));
-async function openCam(cb){
-  onCode=cb;$('cam').classList.add('on');$('camMsg').textContent='Point at the striped barcode';$('camTorch').hidden=true;
+// ---------- filament database (Open Filament Database on GitHub) ----------
+let catalog=null;const CAT_KEY='ofdcat_v1';
+const capName=s=>String(s).replace(/[_-]+/g,' ').replace(/\b\w/g,c=>c.toUpperCase());
+async function pool(items,n,fn){let i=0;await Promise.all(Array.from({length:Math.min(n,items.length)},async()=>{while(i<items.length){const it=items[i++];await fn(it)}}))}
+function setCat(c){
+  catalog={v:c.v,byUpc:{}};
+  c.v.forEach(x=>(x.gtins||[]).forEach(g=>{catalog.byUpc[g.replace(/^0+/,'')]=x}));
+  $('catMsg').textContent=`Filament database: ${c.v.length} colors (${CAT_BRANDS.map(capName).join(', ')}), updated ${new Date(c.at).toLocaleDateString()}.`;
+}
+async function loadCatalog(force){
+  if(!force){try{const c=JSON.parse(localStorage.getItem(CAT_KEY)||'null');if(c&&c.v&&Date.now()-c.at<7*864e5){setCat(c);return}}catch{}}
+  $('catMsg').textContent='Filament database: downloading…';
   try{
-    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false});
-  }catch(e){$('camMsg').textContent='Camera blocked. Allow camera access for this site in Chrome settings, or tap "Type it instead".';return}
+    const top=await (await fetch(`https://api.github.com/repos/${OFD}/contents/data`)).json();
+    if(!Array.isArray(top))throw new Error(top.message||'GitHub error');
+    const out=[];
+    for(const b of CAT_BRANDS){
+      const d=top.find(x=>x.type==='dir'&&x.name.toLowerCase()===b);if(!d)continue;
+      const tr=await (await fetch(`https://api.github.com/repos/${OFD}/git/trees/${d.sha}?recursive=1`)).json();
+      const files=new Set((tr.tree||[]).map(x=>x.path));
+      const vars=[...files].filter(p=>/^[^/]+\/[^/]+\/[^/]+\/variant\.json$/.test(p));
+      const raw=p=>fetch(`https://raw.githubusercontent.com/${OFD}/main/data/${d.name}/${p}`).then(r=>r.ok?r.json():null).catch(()=>null);
+      const fils=new Map();
+      await pool([...new Set(vars.map(p=>p.split('/').slice(0,2).join('/')))],8,async fp=>{fils.set(fp,await raw(fp+'/filament.json'))});
+      let done=0;
+      await pool(vars,8,async vp=>{
+        const base=vp.replace(/\/variant\.json$/,''),[mat,fil]=base.split('/');
+        const [v,sz]=await Promise.all([raw(vp),files.has(base+'/sizes.json')?raw(base+'/sizes.json'):null]);
+        if(++done%10===0)$('catMsg').textContent=`Filament database: downloading ${done} of ${vars.length}…`;
+        if(!v||!v.name)return;
+        const f=fils.get(mat+'/'+fil)||{},sizes=Array.isArray(sz)?sz:[];
+        const s1=sizes.find(s=>s.filament_weight==1000&&String(s.diameter).startsWith('1.75'))||sizes.find(s=>s.filament_weight==1000)||sizes[0]||{};
+        const gt=[];sizes.forEach(s=>{for(const k of Object.keys(s))if(/gtin|ean|upc|barcode/i.test(k)&&s[k])gt.push(String(s[k]).replace(/\D/g,''))});
+        const hex=Array.isArray(v.color_hex)?v.color_hex[0]:v.color_hex;
+        out.push({brand:capName(d.name),material:f.name||capName(fil),folder:mat,color:v.name,hex:hex||'',gtins:gt,emptyWeight:s1.empty_spool_weight||null});
+      });
+    }
+    if(!out.length)throw new Error('nothing found');
+    const c={at:Date.now(),v:out};try{localStorage.setItem(CAT_KEY,JSON.stringify(c))}catch{}
+    setCat(c);
+  }catch(e){$('catMsg').textContent='Filament database: could not download ('+(e.message||e)+'). Tap Refresh to retry.'}
+}
+$('catBtn').addEventListener('click',()=>loadCatalog(true));
+
+// ---------- label reading ----------
+let tess=null,worker=null;
+const loadTess=()=>tess||(tess=new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';s.onload=ok;s.onerror=()=>{tess=null;no(new Error('text reader download failed'))};document.head.appendChild(s)}));
+async function ocr(canvas){await loadTess();if(!worker)worker=await Tesseract.createWorker('eng');const {data}=await worker.recognize(canvas);return data.text||''}
+const tidy=s=>String(s).replace(/[^A-Za-z .'&-]/g,' ').replace(/\s+/g,' ').trim().toLowerCase().replace(/\b\w/g,c=>c.toUpperCase());
+function parseLabel(t){
+  const T=t.replace(/[|]/g,'I'),r={};let m;
+  if((m=T.match(/UPC\D{0,6}(\d[\d ]{10,15}\d)/i))){const d=m[1].replace(/\D/g,'');if(d.length>=12)r.upc=d.slice(0,13)}
+  if((m=T.match(/SKU\D{0,10}(\d{5,7})/i)))r.sku=m[1];
+  if((m=T.match(/Print\s*Temp\w*\D{0,8}?(\d{3})\s*\D{0,3}?\s*[-–~]\s*(\d{3})/i)))r.printTemp=`${m[1]}-${m[2]}°C`;
+  if((m=T.match(/(?:Plate|Bed)\s*Temp\w*\D{0,8}?(\d{2,3})\s*\D{0,3}?\s*[-–~]\s*(\d{2,3})/i)))r.bedTemp=`${m[1]}-${m[2]}°C`;
+  if((m=T.match(/Colou?r\s*[:\-]?\s*([A-Za-z][A-Za-z .'&-]{2,30})/)))r.color=tidy(m[1]);
+  else{const L=T.split(/\n/).map(x=>x.trim()).filter(Boolean),i=L.findIndex(l=>/net\s*w/i.test(l));if(i>0)r.color=tidy(L[i-1].replace(/\d+(\.\d+)?\s*mm/i,''))}
+  return r;
+}
+const nz=s=>String(s||'').toLowerCase().replace(/[^a-z0-9+]/g,'');
+const toks=s=>String(s||'').toLowerCase().replace(/[^a-z0-9+ ]/g,' ').split(/\s+/).filter(Boolean).map(w=>w.replace(/s$/,''));
+function matchCatalog(info,text){
+  if(!catalog)return null;
+  if(info.upc){const x=catalog.byUpc[info.upc.replace(/^0+/,'')];if(x)return {...x,how:'UPC'}}
+  const T=nz(text),tt=new Set(toks(text)),col=nz(info.color);
+  let best=null,bs=0;
+  for(const x of catalog.v){
+    const cn=nz(x.color);if(cn.length<3)continue;
+    let s=0;
+    if(col&&cn===col)s+=20;else if(col&&(col.includes(cn)||cn.includes(col)))s+=10;
+    if(T.includes(cn))s+=8+cn.length/10;
+    if(!s)continue;
+    const ft=toks(x.material).filter(w=>w!=='pla'),hit=ft.filter(w=>tt.has(w)).length;
+    s+=hit*4-(ft.length-hit)*2;
+    if(s>bs){bs=s;best=x}
+  }
+  return best?{...best,how:'color name'}:null;
+}
+async function readLabel(){
+  const v=$('vid');if(!stream||!v.videoWidth)return;
+  const cv=document.createElement('canvas'),sc=Math.min(1,1600/v.videoWidth);cv.width=Math.round(v.videoWidth*sc);cv.height=Math.round(v.videoHeight*sc);
+  const g=cv.getContext('2d');g.filter='grayscale(1) contrast(1.4)';g.drawImage(v,0,0,cv.width,cv.height);
+  navigator.vibrate?.(40);closeCam();
+  if(!$('form').classList.contains('on'))openForm(null);
+  scanMsg(worker?'Reading label…':'Reading label… The first time downloads the text reader (about 10 MB), so give it a moment.');
+  let text='';try{text=await ocr(cv)}catch(e){scanMsg('Could not read the label: '+(e.message||e)+'. Type the details instead.');return}
+  const info=parseLabel(text);
+  if(info.sku&&!norm($('f-upc').value)){if(applyCode(info.sku,true)){scanMsg(`Read SKU ${info.sku}: already known, details filled in.`);return}}
+  const m=matchCatalog(info,text);
+  if(info.upc)$('f-upc2').value=info.upc;
+  if(m)fill({brand:m.brand,material:m.material,color:m.color,hex:m.hex,emptyWeight:m.emptyWeight});
+  else if(info.color)$('f-color').value=info.color;
+  if(info.printTemp)$('f-temp').value=info.printTemp;if(info.bedTemp)$('f-bed').value=info.bedTemp;
+  const got=[m?`${m.brand} ${m.material}, ${m.color} (database match by ${m.how})`:info.color?`color "${info.color}" (not found in the database, so set the swatch yourself)`:null,info.printTemp&&`print ${info.printTemp}`,info.bedTemp&&`bed ${info.bedTemp}`,info.upc&&`UPC ${info.upc}`].filter(Boolean);
+  scanMsg(got.length?'Read: '+got.join(' · ')+'. Check it, set the amount and save.':"Couldn't make out the label. Try again closer and straight on, with good light, or type the details.");
+}
+
+// ---------- live camera ----------
+let stream=null,scanTimer=null,zxReader=null,camMode='auto';
+let zx=null;const loadZx=()=>zx||(zx=new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js';s.onload=ok;s.onerror=no;document.head.appendChild(s)}));
+async function openCam(mode){
+  camMode=mode;$('cam').classList.add('on');$('camTorch').hidden=true;
+  $('camMsg').textContent=mode==='label'?'Fill the screen with the label, then tap "Read label now"':'Point at the price-sticker barcode';
+  try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}},audio:false})}
+  catch(e){$('camMsg').textContent='Camera blocked. Allow camera access for this site in Chrome settings, or tap "Type it".';return}
   const v=$('vid');v.srcObject=stream;await v.play().catch(()=>{});
-  const track=stream.getVideoTracks()[0];
-  try{if(track.getCapabilities?.().torch)$('camTorch').hidden=false}catch{}
+  try{if(stream.getVideoTracks()[0].getCapabilities?.().torch)$('camTorch').hidden=false}catch{}
+  if(mode==='label')return;
   if('BarcodeDetector' in window){
     let det;try{det=new BarcodeDetector({formats:['upc_a','ean_13','upc_e','ean_8','code_128','code_39','itf','codabar']})}catch{det=null}
-    if(det){
-      const tick=async()=>{if(!stream)return;try{const r=await det.detect(v);const hit=r.find(x=>norm(x.rawValue));if(hit)return got(hit.rawValue)}catch{}scanTimer=setTimeout(tick,150)};
-      tick();return;
-    }
+    if(det){const tick=async()=>{if(!stream||camMode!=='auto')return;try{const r=await det.detect(v);const hit=r.find(x=>norm(x.rawValue));if(hit)return onBarcode(hit.rawValue)}catch{}scanTimer=setTimeout(tick,150)};tick();return}
   }
-  try{await loadZx();zxReader=new ZXing.BrowserMultiFormatReader();zxReader.decodeFromStream(stream,v,(res)=>{if(res&&norm(res.getText()))got(res.getText())})}
-  catch(e){$('camMsg').textContent='Scanner could not start. Tap "Type it instead".'}
+  try{await loadZx();zxReader=new ZXing.BrowserMultiFormatReader();zxReader.decodeFromStream(stream,v,res=>{if(res&&camMode==='auto'&&norm(res.getText()))onBarcode(res.getText())})}
+  catch(e){$('camMsg').textContent='Barcode scanner could not start. Tap "Read label now" or "Type it".'}
 }
-function closeCam(){clearTimeout(scanTimer);scanTimer=null;try{zxReader?.reset()}catch{}zxReader=null;if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}$('vid').srcObject=null;$('cam').classList.remove('on')}
-function got(code){navigator.vibrate?.(60);const cb=onCode;closeCam();cb?.(code)}
+function stopDetect(){clearTimeout(scanTimer);scanTimer=null;try{zxReader?.reset()}catch{}zxReader=null}
+function closeCam(){stopDetect();if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}$('vid').srcObject=null;$('cam').classList.remove('on')}
+async function onBarcode(code){
+  camMode='label';stopDetect();navigator.vibrate?.(60);
+  if(!$('form').classList.contains('on'))openForm(null);
+  if(applyCode(code,true)){closeCam();return}
+  $('camMsg').textContent=`New SKU ${norm(code)}. Hold steady on the label, reading it…`;
+  await new Promise(r=>setTimeout(r,700));
+  await readLabel();
+}
 let torch=false;
 $('camTorch').addEventListener('click',async()=>{try{torch=!torch;await stream.getVideoTracks()[0].applyConstraints({advanced:[{torch}]})}catch{}});
+$('camRead').addEventListener('click',()=>readLabel());
 $('camClose').addEventListener('click',closeCam);
 $('camType').addEventListener('click',()=>{closeCam();if(!$('form').classList.contains('on'))openForm(null);setTimeout(()=>$('f-upc').focus(),50)});
-
-// Scan from main page: unknown spool -> open form filled; known -> still open form (it's a new spool)
-function scanThenForm(){openCam(code=>{if(!$('form').classList.contains('on'))openForm(null);applyCode(code)})}
-$('fab').addEventListener('click',scanThenForm);
-$('fScan').addEventListener('click',()=>openCam(applyCode));
+$('fab').addEventListener('click',()=>{openForm(null);openCam('auto')});
+$('fScan').addEventListener('click',()=>openCam('auto'));
+$('fRead').addEventListener('click',()=>openCam('label'));
 
 // ---------- NFC ----------
 if('NDEFReader' in window)$('readBtn').hidden=false;
@@ -380,7 +499,11 @@ $('detail').addEventListener('click',e=>{if(e.target===$('detail')){history.repl
 $('form').addEventListener('click',e=>{if(e.target===$('form'))closeForm()});
 addEventListener('keydown',e=>{if(e.key==='Escape'){if($('cam').classList.contains('on'))closeCam();else if($('form').classList.contains('on'))closeForm();else if(cur){history.replaceState(null,'',location.pathname);route()}}});
 $('dLv').addEventListener('click',e=>{const b=e.target.closest('[data-l]');if(b&&cur)patch(cur,{level:+b.dataset.l,usedUp:false})});
-$('dGramsSave').addEventListener('click',async()=>{if(!cur)return;const v=$('d-grams').value.trim(),n=parseInt(v,10);if(await patch(cur,{grams:v===''||isNaN(n)?null:n}))$('d-grams').blur()});
+$('dGramsSave').addEventListener('click',async()=>{
+  const s=byId(cur);if(!s)return;const v=$('d-grams').value.trim(),n=parseInt(v,10);const g=v===''||isNaN(n)?null:n;
+  const p={grams:g};
+  if(g!=null&&s.emptyWeight){const left=g-s.emptyWeight,full=1000;const pct=left/full*100;p.level=pct>87?100:pct>62?75:pct>37?50:pct>15?25:10}
+  if(await patch(cur,p))$('d-grams').blur()});
 $('dEdit').addEventListener('click',()=>{const s=byId(cur);if(s)openForm(s)});
 $('dUsed').addEventListener('click',()=>{const s=byId(cur);if(s)patch(cur,{usedUp:!s.usedUp})});
 $('dDel').addEventListener('click',async()=>{
@@ -391,6 +514,7 @@ $('dDel').addEventListener('click',async()=>{
 addEventListener('hashchange',route);
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&stream)closeCam()});
 
+loadCatalog();
 boot();
 </script>
 </body></html>
