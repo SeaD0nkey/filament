@@ -448,9 +448,7 @@ async function onBarcode(code){
   camMode='label';stopDetect();navigator.vibrate?.(60);
   if(!$('form').classList.contains('on'))openForm(null);
   if(applyCode(code,true)){closeCam();return}
-  $('camMsg').textContent=`New SKU ${norm(code)}. Hold steady on the label, reading it…`;
-  await new Promise(r=>setTimeout(r,700));
-  await readLabel();
+  $('camMsg').textContent=`New SKU ${norm(code)}. Now point at the label on the spool, then tap "Read label now"`;
 }
 let torch=false;
 $('camTorch').addEventListener('click',async()=>{try{torch=!torch;await stream.getVideoTracks()[0].applyConstraints({advanced:[{torch}]})}catch{}});
