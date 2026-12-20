@@ -136,6 +136,7 @@ label{display:block;font-size:14px;font-weight:500;margin:14px 0 4px}
 <p class="meta" id="fMsg"></p>
 </form></div>
 
+<div id="toast" role="status" hidden style="position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:30;background:#121212;color:#fff;padding:12px 14px;border-radius:12px;box-shadow:0 6px 20px rgb(0 0 0/.4);font-size:15px"></div>
 <div id="cam" role="dialog" aria-modal="true" aria-label="Barcode scanner">
 <video id="vid" playsinline muted></video>
 <div class="guide"></div>
@@ -162,13 +163,16 @@ const MATS=['PLA','PLA Basic','PLA+','PLA Matte','PLA Silk','PETG','TPU','ABS','
 const SEED={};
 const CAT_BRANDS=['inland'];   // Open Filament Database brand folders to load
 const OFD='OpenFilamentCollective/open-filament-database';
+const VERSION='v5';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const hexOk=h=>/^#[0-9a-f]{6}$/i.test(h||'')?h:'#888888';
 const lvName=l=>(LEVELS.find(x=>x[0]===l)||[0,l+'%'])[1];
 const isLow=s=>!s.usedUp&&s.level<=25;
 const norm=s=>{const d=String(s||'').replace(/\D/g,'');return d.length>=4&&d.length<=14?d:''};
-const scanMsg=t=>{$('fScanMsg').textContent=t};
+let toastT=null;
+const toast=t=>{const e=$('toast');if(!t){e.hidden=true;return}e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>{e.hidden=true},6000)};
+const scanMsg=t=>{$('fScanMsg').textContent=t;toast(t)};
 const msg=t=>{$('status').textContent=t;$('fMsg').textContent=t};
 const BASE=location.origin+location.pathname;
 const link=s=>BASE+'#spool-'+s.num;
@@ -335,7 +339,7 @@ async function pool(items,n,fn){let i=0;await Promise.all(Array.from({length:Mat
 function setCat(c){
   catalog={v:c.v,byUpc:{}};
   c.v.forEach(x=>(x.gtins||[]).forEach(g=>{catalog.byUpc[g.replace(/^0+/,'')]=x}));
-  $('catMsg').textContent=`Filament database: ${c.v.length} colors (${CAT_BRANDS.map(capName).join(', ')}), updated ${new Date(c.at).toLocaleDateString()}.`;
+  $('catMsg').textContent=`Tracker ${VERSION} · Filament database: ${c.v.length} colors (${CAT_BRANDS.map(capName).join(', ')}), updated ${new Date(c.at).toLocaleDateString()}.`;
 }
 async function loadCatalog(force){
   if(!force){try{const c=JSON.parse(localStorage.getItem(CAT_KEY)||'null');if(c&&c.v&&Date.now()-c.at<7*864e5){setCat(c);return}}catch{}}
@@ -368,7 +372,7 @@ async function loadCatalog(force){
     if(!out.length)throw new Error('nothing found');
     const c={at:Date.now(),v:out};try{localStorage.setItem(CAT_KEY,JSON.stringify(c))}catch{}
     setCat(c);
-  }catch(e){$('catMsg').textContent='Filament database: could not download ('+(e.message||e)+'). Tap Refresh to retry.'}
+  }catch(e){$('catMsg').textContent=`Tracker ${VERSION} · `+'Filament database: could not download ('+(e.message||e)+'). Tap Refresh to retry.'}
 }
 $('catBtn').addEventListener('click',()=>loadCatalog(true));
 
