@@ -204,7 +204,7 @@ const MATS=['PLA','PLA Basic','PLA+','PLA Matte','PLA Silk','PETG','TPU','ABS','
 const SEED={};
 const CAT_BRANDS=['inland','bambu','sunlu'];   // Open Filament Database brands to load (folder name contains this)
 const OFD='OpenFilamentCollective/open-filament-database';
-const VERSION='v9';
+const VERSION='v10';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const hexOk=h=>/^#[0-9a-f]{6}$/i.test(h||'')?h:'#888888';
@@ -428,7 +428,7 @@ $('fForm').addEventListener('submit',async e=>{
 });
 
 // ---------- filament database (Open Filament Database on GitHub) ----------
-let catalog=null;const CAT_KEY='ofdcat_v2';
+let catalog=null;const CAT_KEY='ofdcat_v3';
 const capName=s=>String(s).replace(/[_-]+/g,' ').replace(/\b\w/g,c=>c.toUpperCase());
 async function pool(items,n,fn){let i=0;await Promise.all(Array.from({length:Math.min(n,items.length)},async()=>{while(i<items.length){const it=items[i++];await fn(it)}}))}
 function setCat(c){
@@ -437,17 +437,15 @@ function setCat(c){
   catalog.brands=[...new Set(c.v.map(x=>x.brand))];
   catalog.prefix={};c.v.forEach(x=>(x.gtins||[]).forEach(g=>{const d=String(g).replace(/\D/g,'').replace(/^0+/,'');if(d.length>=11)catalog.prefix[d.slice(0,7)]=x.brand}));
   $('brands').innerHTML=[...new Set([...catalog.brands,'Inland','Bambu Lab','Sunlu','Overture','eSun','Polymaker','Hatchbox'])].map(b=>`<option>${esc(b)}</option>`).join('');
-  $('catMsg').textContent=`Tracker ${VERSION} · Filament database: ${c.v.length} colors (${catalog.brands.join(', ')}), updated ${new Date(c.at).toLocaleDateString()}.`;
+  const bySrc=src=>c.v.filter(x=>x.src===src).length;
+  $('catMsg').textContent=`Tracker ${VERSION} · Filament database: ${c.v.length} colors (${catalog.brands.join(', ')}): ${bySrc('Open Filament Database')} from Open Filament Database, ${bySrc('SpoolmanDB')} from SpoolmanDB. Updated ${new Date(c.at).toLocaleDateString()}.`+(c.errs?.length?` Problem: ${c.errs.join('; ')}`:'');
 }
-async function loadCatalog(force){
-  if(!force){try{const c=JSON.parse(localStorage.getItem(CAT_KEY)||'null');if(c&&c.v&&Date.now()-c.at<7*864e5){setCat(c);return}}catch{}}
-  $('catMsg').textContent='Filament database: downloading…';
-  try{
-    const top=await (await fetch(`https://api.github.com/repos/${OFD}/contents/data`)).json();
-    if(!Array.isArray(top))throw new Error(top.message||'GitHub error');
-    const out=[];
-    for(const b of CAT_BRANDS){
-      for(const d of top.filter(x=>x.type==='dir'&&x.name.toLowerCase().replace(/[^a-z]/g,'').startsWith(b))){
+const canonBrand=n=>{const k=String(n||'').toLowerCase().replace(/[^a-z]/g,'');return k.startsWith('bambu')?'Bambu Lab':k.startsWith('sunlu')?'Sunlu':k.startsWith('inland')?'Inland':capName(n)};
+async function loadOFD(out){
+  const top=await (await fetch(`https://api.github.com/repos/${OFD}/contents/data`)).json();
+  if(!Array.isArray(top))throw new Error(top.message||'GitHub error');
+  for(const b of CAT_BRANDS){
+    for(const d of top.filter(x=>x.type==='dir'&&x.name.toLowerCase().replace(/[^a-z]/g,'').startsWith(b))){
       const tr=await (await fetch(`https://api.github.com/repos/${OFD}/git/trees/${d.sha}?recursive=1`)).json();
       const files=new Set((tr.tree||[]).map(x=>x.path));
       const vars=[...files].filter(p=>/^[^/]+\/[^/]+\/[^/]+\/variant\.json$/.test(p));
@@ -458,19 +456,48 @@ async function loadCatalog(force){
       await pool(vars,8,async vp=>{
         const base=vp.replace(/\/variant\.json$/,''),[mat,fil]=base.split('/');
         const [v,sz]=await Promise.all([raw(vp),files.has(base+'/sizes.json')?raw(base+'/sizes.json'):null]);
-        if(++done%10===0)$('catMsg').textContent=`Filament database: downloading ${capName(d.name)} ${done} of ${vars.length}…`;
+        if(++done%10===0)$('catMsg').textContent=`Filament database: downloading ${canonBrand(d.name)} ${done} of ${vars.length}…`;
         if(!v||!v.name)return;
         const f=fils.get(mat+'/'+fil)||{},sizes=Array.isArray(sz)?sz:[];
         const s1=sizes.find(s=>s.filament_weight==1000&&String(s.diameter).startsWith('1.75'))||sizes.find(s=>s.filament_weight==1000)||sizes[0]||{};
         const gt=[];sizes.forEach(s=>{for(const k of Object.keys(s))if(/gtin|ean|upc|barcode|article/i.test(k)&&s[k])gt.push(String(s[k]))});
         const hex=Array.isArray(v.color_hex)?v.color_hex[0]:v.color_hex;
-        out.push({brand:capName(d.name),material:f.name||capName(fil),folder:mat,color:v.name,hex:hex||'',gtins:gt,emptyWeight:s1.empty_spool_weight||null});
+        out.push({brand:canonBrand(d.name),material:f.name||capName(fil),folder:mat,color:v.name,hex:hex||'',gtins:gt,emptyWeight:s1.empty_spool_weight||null,src:'Open Filament Database'});
       });
-    }}
-    if(!out.length)throw new Error('nothing found');
-    const c={at:Date.now(),v:out};try{localStorage.setItem(CAT_KEY,JSON.stringify(c))}catch{}
-    setCat(c);
-  }catch(e){$('catMsg').textContent=`Tracker ${VERSION} · `+'Filament database: could not download ('+(e.message||e)+'). Tap Refresh to retry.'}
+    }
+  }
+}
+// SpoolmanDB: one JSON file per maker, groups like "Matte {color_name}" with temps and spool weight
+async function loadSpoolman(out){
+  const dir=await (await fetch('https://api.github.com/repos/Donkie/SpoolmanDB/contents/filaments')).json();
+  if(!Array.isArray(dir))throw new Error(dir.message||'GitHub error');
+  const want=dir.filter(x=>/\.json$/.test(x.name)&&CAT_BRANDS.some(b=>x.name.toLowerCase().replace(/[^a-z]/g,'').startsWith(b)));
+  for(const f of want){
+    $('catMsg').textContent=`Filament database: downloading SpoolmanDB ${f.name}…`;
+    const j=await fetch(`https://raw.githubusercontent.com/Donkie/SpoolmanDB/main/filaments/${f.name}`).then(r=>r.ok?r.json():null).catch(()=>null);
+    if(!j)continue;
+    const brand=canonBrand(j.manufacturer||f.name);
+    for(const g of j.filaments||[]){
+      const line=String(g.name||'').replace('{color_name}','').replace(/\s+/g,' ').trim(),m=String(g.material||'');
+      const material=!line?m:toks(line).includes(m.toLowerCase())?line:`${m} ${line}`;
+      const w=(g.weights||[]).find(x=>x.weight==1000)||(g.weights||[])[0]||{};
+      for(const c of g.colors||[]){
+        const hx=c.hex||(Array.isArray(c.hexes)?c.hexes[0]:'');
+        out.push({brand,material,folder:m,color:c.name,hex:hx?'#'+String(hx).replace('#',''):'',gtins:[],emptyWeight:w.spool_weight||null,
+          printTemp:g.extruder_temp?g.extruder_temp+'°C':'',bedTemp:g.bed_temp?g.bed_temp+'°C':'',src:'SpoolmanDB'});
+      }
+    }
+  }
+}
+async function loadCatalog(force){
+  if(!force){try{const c=JSON.parse(localStorage.getItem(CAT_KEY)||'null');if(c&&c.v&&Date.now()-c.at<7*864e5){setCat(c);return}}catch{}}
+  $('catMsg').textContent='Filament database: downloading…';
+  const out=[],errs=[];
+  try{await loadOFD(out)}catch(e){errs.push('Open Filament Database: '+(e.message||e))}
+  try{await loadSpoolman(out)}catch(e){errs.push('SpoolmanDB: '+(e.message||e))}
+  if(!out.length){$('catMsg').textContent=`Tracker ${VERSION} · Filament database: could not download (${errs.join('; ')}). Tap Refresh to retry.`;return}
+  const c={at:Date.now(),v:out,errs};try{localStorage.setItem(CAT_KEY,JSON.stringify(c))}catch{}
+  setCat(c);
 }
 $('catBtn').addEventListener('click',()=>loadCatalog(true));
 
@@ -565,11 +592,11 @@ async function readLabel(){
     note=`exact ${lm} ${info.color||m.color} isn't in the database, so the swatch uses ${m.material} ${m.color}`;
     m={...m,material:lm,color:info.color||m.color,emptyWeight:null};
   }
-  if(m)fill({brand:m.brand,material:m.material,color:m.color,hex:m.hex,emptyWeight:m.emptyWeight});
+  if(m)fill({brand:m.brand,material:m.material,color:m.color,hex:m.hex,emptyWeight:m.emptyWeight,printTemp:m.printTemp,bedTemp:m.bedTemp});
   else{if(info.color){$('f-color').value=info.color;const h=COLOR_WORDS[toks(info.color).slice(-1)[0]];if(h)$('f-hex').value=h}if(lm)$('f-mat').value=lm}
   const bd=detectBrand(text);if(bd&&!m)$('f-brand').value=bd;
   if(info.printTemp)$('f-temp').value=info.printTemp;if(info.bedTemp)$('f-bed').value=info.bedTemp;
-  const got=[m?`${m.brand} ${m.material}, ${m.color}`+(note?` (${note})`:` (database match by ${m.how})`):info.color?`color "${info.color}" (not in the database, so set the swatch yourself)`:null,info.printTemp&&`print ${info.printTemp}`,info.bedTemp&&`bed ${info.bedTemp}`,info.upc&&`UPC ${info.upc}`].filter(Boolean);
+  const got=[m?`${m.brand} ${m.material}, ${m.color}`+(note?` (${note})`:` (${m.src||'database'} match by ${m.how})`):info.color?`color "${info.color}" (not in the database, so set the swatch yourself)`:null,info.printTemp&&`print ${info.printTemp}`,info.bedTemp&&`bed ${info.bedTemp}`,info.upc&&`UPC ${info.upc}`].filter(Boolean);
   scanMsg(got.length?'Read: '+got.join(' · ')+'. Check it, set the amount and save.':"Couldn't make out the label. Try again a little farther back so the whole sticker is in view, straight on, with good light. Tap \"What the camera read\" below to see what it saw.");
 }
 // Typing or pasting a UPC looks it up too
