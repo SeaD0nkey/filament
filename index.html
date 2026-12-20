@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Filament tracker</title>
+<meta name="theme-color" content="#10191e">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#10191e);--ink:light-dark(#121212,#eef2f4);--mute:light-dark(#56616b,#9aa9b2);--red:#e3120b;--slate:light-dark(#2e6f8e,#7fb6d1);--panel:light-dark(#e3ecf0,#1a2830);--line:light-dark(#c9d6dc,#2b3c46)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Source Serif 4",Georgia,serif;font-weight:600;line-height:1.05;margin:0}
+.wrap{max-width:1240px;margin:0 auto;padding:0 16px}
+button,input,select,textarea{font:inherit;font-size:16px;color:inherit}
+button{min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--bg);padding:0 14px;cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--slate);outline-offset:2px}
+.pri{background:var(--red);border-color:var(--red);color:#fff;font-weight:600}
+.meta{font-size:14px;color:var(--mute)}.low{color:var(--red);font-weight:600}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+header{padding:0 0 16px}
+.tab{display:inline-block;background:var(--red);color:#fff;font-weight:600;font-size:14px;padding:6px 12px}
+.hrow{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap}
+header h1{font-size:clamp(32px,6vw,48px);margin:18px 0 6px}
+#sum{color:var(--mute);margin:0}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.bar input{flex:1 1 200px;min-height:44px;border:1px solid var(--line);border-radius:8px;padding:0 12px;background:var(--bg)}
+#mats{display:flex;flex-wrap:wrap;gap:6px;padding:12px 16px 16px;border-bottom:1px solid var(--line)}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+main{padding:20px 16px 48px}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px}
+.card{background:var(--panel);border-radius:12px;padding:14px;text-align:left;border:0;display:flex;flex-direction:column;gap:4px;height:auto}
+.card svg{width:100%;max-width:130px;align-self:center;margin-bottom:6px}
+.card b{font-weight:600;line-height:1.25}
+.empty{grid-column:1/-1;background:var(--panel);border-radius:12px;padding:32px;text-align:center}
+#fab{position:fixed;right:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:5;box-shadow:0 4px 14px rgb(0 0 0/.35);min-height:52px;padding:0 20px;font-size:17px}
+
+.sheet{position:fixed;inset:0;background:rgb(0 0 0/.45);display:none;align-items:flex-end;justify-content:center;z-index:10}
+.sheet.on{display:flex}
+.pane{background:var(--bg);width:min(560px,100%);max-height:92vh;overflow:auto;border-radius:16px 16px 0 0;padding:20px 16px 28px;margin:0}
+@media(min-width:700px){.sheet{align-items:center}.pane{border-radius:16px}}
+.pane h2{font-size:32px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.big{display:flex;gap:16px;align-items:center;margin:16px 0}
+.big svg{width:130px;flex:none}
+.big p{margin:6px 0 0}
+.lv{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin:8px 0}
+.lv button{padding:0 2px;font-size:15px}
+.lv button[aria-pressed=true]{background:var(--slate);border-color:var(--slate);color:#fff;font-weight:600}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.row input{flex:1 1 140px}
+label{display:block;font-size:14px;font-weight:500;margin:14px 0 4px}
+.pane input,.pane select,.pane textarea{width:100%;min-height:44px;border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:var(--bg)}
+.pane input[type=color]{padding:4px;width:64px;flex:none}
+.link{font-size:13px;overflow-wrap:anywhere;background:var(--panel);padding:10px;border-radius:8px;margin:8px 0}
+.danger{color:var(--red)}
+.foot{display:flex;gap:8px;flex-wrap:wrap;margin-top:20px}
+.nfc{border:2px solid var(--slate);border-radius:12px;padding:12px;margin-top:18px}
+#pend{border-left:4px solid var(--red);background:var(--panel);border-radius:0 12px 12px 0;padding:14px 16px;margin-bottom:20px}
+#pend h2{font-size:24px}
+.plist{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+
+#cam{position:fixed;inset:0;background:#000;z-index:20;display:none;flex-direction:column}
+#cam.on{display:flex}
+#cam video{flex:1;width:100%;object-fit:cover;min-height:0}
+#cam .guide{position:absolute;left:8%;right:8%;top:38%;height:22%;border:3px solid #fff;border-radius:14px;box-shadow:0 0 0 2000px rgb(0 0 0/.35);pointer-events:none}
+#cam .ctl{position:absolute;left:0;right:0;bottom:0;padding:16px 16px calc(20px + env(safe-area-inset-bottom,0px));display:flex;gap:10px;justify-content:center;flex-wrap:wrap;background:linear-gradient(transparent,rgb(0 0 0/.7))}
+#cam .ctl button{background:rgb(255 255 255/.15);color:#fff;border-color:rgb(255 255 255/.4)}
+#camMsg{position:absolute;top:calc(16px + env(safe-area-inset-top,0px));left:16px;right:16px;color:#fff;text-align:center;font-weight:500;text-shadow:0 1px 3px #000}
+
+#gate{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
+#gate .box{width:min(520px,100%)}
+#gate h1{font-size:40px;margin:16px 0 8px}
+#gate textarea{width:100%;min-height:160px;border:1px solid var(--line);border-radius:8px;padding:10px;background:var(--bg);font:13px/1.4 ui-monospace,monospace}
+</style></head><body>
+
+<div id="gate" hidden><div class="box">
+<span class="tab">Filament</span>
+<h1 id="gTitle">Filament shelf</h1>
+<div id="gSetup" hidden>
+<p>One-time setup: paste the <b>firebaseConfig</b> block from your Firebase project here.</p>
+<textarea id="gCfg" placeholder="const firebaseConfig = { apiKey: ..., authDomain: ..., projectId: ... };"></textarea>
+<div class="foot"><button class="pri" id="gSave">Save setup</button></div>
+</div>
+<div id="gSign" hidden>
+<p>Sign in with Google to open your spools. You only do this once on each device.</p>
+<div class="foot"><button class="pri" id="gIn">Sign in with Google</button></div>
+</div>
+<p class="meta" id="gMsg"></p>
+</div></div>
+
+<div id="app" hidden>
+<header class="wrap"><span class="tab">Filament</span>
+<div class="hrow"><h1>Filament shelf</h1><button id="outBtn" class="meta" style="border:0">Sign out</button></div>
+<p id="sum">Loading your spools…</p></header>
+<div class="wrap bar"><input id="q" type="search" placeholder="Search color, brand, material, SKU" aria-label="Search spools"><button id="lowBtn" class="chip" aria-pressed="false">Low only</button><button id="tagBtn" class="chip" aria-pressed="false">Needs sticker</button><button id="readBtn" hidden>Tap a sticker</button></div>
+<div class="wrap" id="mats"></div>
+<main class="wrap"><section id="pend" hidden></section><div id="grid"></div><p id="status" class="meta"></p><div style="height:72px"></div></main>
+<button id="fab" class="pri">+ Scan spool</button>
+</div>
+
+<div class="sheet" id="detail" role="dialog" aria-modal="true" aria-labelledby="dTitle"><div class="pane">
+<div class="top"><span class="meta" id="dNum"></span><button id="dClose">Close</button></div>
+<div class="big"><svg id="dSvg" viewBox="0 0 100 100" aria-hidden="true"></svg><div><h2 id="dTitle"></h2><p class="meta" id="dSub"></p><p id="dLeft"></p></div></div>
+<div id="dCtl">
+<strong>How much is left?</strong>
+<div class="lv" id="dLv"></div>
+<label for="d-grams">Reading from your scale, optional</label>
+<div class="row"><input id="d-grams" type="number" inputmode="numeric" placeholder="e.g. 640"><button id="dGramsSave">Save</button></div>
+<div class="nfc">
+<div class="top"><strong>NFC sticker</strong><span id="dTagState" class="meta"></span></div>
+<div class="row" style="margin-top:8px"><button id="dWrite" class="pri">Write sticker</button><button id="dCopy">Copy link</button><button id="dTag">Mark attached</button></div>
+<p class="meta" id="dNfcMsg" aria-live="polite"></p>
+<div class="link" id="dLink"></div>
+</div>
+<div class="foot"><button id="dEdit">Edit details</button><button id="dUsed">Mark used up</button><button id="dDel" class="danger">Delete</button></div>
+</div>
+</div></div>
+
+<div class="sheet" id="form" role="dialog" aria-modal="true" aria-labelledby="fTitle"><form class="pane" id="fForm">
+<div class="top"><h2 id="fTitle">Add spool</h2><button type="button" id="fClose">Cancel</button></div>
+<div class="row" style="margin-top:14px"><button type="button" id="fScan" class="pri">Scan barcode</button><span class="meta">Live camera. On Inland boxes, aim at the striped SKU barcode.</span></div>
+<p class="meta" id="fScanMsg" aria-live="polite"></p>
+<label for="f-upc">Barcode</label><input id="f-upc" inputmode="numeric" placeholder="Scan, or type the SKU or UPC">
+<label for="f-brand">Brand</label><input id="f-brand" list="brands" value="Inland" required>
+<datalist id="brands"><option>Inland</option><option>Bambu Lab</option><option>Overture</option><option>eSun</option><option>Polymaker</option><option>Hatchbox</option><option>Sunlu</option></datalist>
+<label for="f-mat">Material</label><select id="f-mat"></select>
+<label for="f-color">Color</label><div class="row"><input id="f-color" placeholder="e.g. Galaxy Black" required><input id="f-hex" type="color" value="#2e6f8e" aria-label="Color swatch"></div>
+<label for="f-level">Amount left</label><select id="f-level"></select>
+<label for="f-notes">Notes, optional</label><textarea id="f-notes" rows="2" placeholder="Storage bin, print temps, etc."></textarea>
+<div class="foot"><button class="pri" type="submit">Save spool</button></div>
+<p class="meta" id="fMsg"></p>
+</form></div>
+
+<div id="cam" role="dialog" aria-modal="true" aria-label="Barcode scanner">
+<video id="vid" playsinline muted></video>
+<div class="guide"></div>
+<p id="camMsg">Point at the striped barcode</p>
+<div class="ctl"><button id="camTorch" hidden>Light</button><button id="camType">Type it instead</button><button id="camClose">Cancel</button></div>
+</div>
+
+<script type="module">
+// ---- Paste your Firebase config here to skip the in-app setup screen (optional) ----
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyDY0HgWiUEYYa9s_8D4QRgcBPkb5H5yhHw",
+  authDomain: "filament-tracker-e392c.firebaseapp.com",
+  projectId: "filament-tracker-e392c",
+  storageBucket: "filament-tracker-e392c.firebasestorage.app",
+  messagingSenderId: "168813034163",
+  appId: "1:168813034163:web:c8952fafd09de7931d0ec6"
+};
+// -------------------------------------------------------------------------------------
+
+const FB='https://www.gstatic.com/firebasejs/10.12.2/';
+const LEVELS=[[100,'Full'],[75,'¾'],[50,'½'],[25,'¼'],[10,'Almost out']];
+const LEFT={100:'Full',75:'About ¾ left',50:'About half left',25:'About ¼ left',10:'Almost out'};
+const MATS=['PLA','PLA+','PLA Matte','PLA Silk','PETG','TPU','ABS','ASA','Other'];
+const SEED={'518183':{brand:'Inland',material:'PLA Matte',color:'Army Beige',hex:'#b8a882'}};
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const hexOk=h=>/^#[0-9a-f]{6}$/i.test(h||'')?h:'#888888';
+const lvName=l=>(LEVELS.find(x=>x[0]===l)||[0,l+'%'])[1];
+const isLow=s=>!s.usedUp&&s.level<=25;
+const norm=s=>{const d=String(s||'').replace(/\D/g,'');return d.length>=4&&d.length<=14?d:''};
+const scanMsg=t=>{$('fScanMsg').textContent=t};
+const msg=t=>{$('status').textContent=t;$('fMsg').textContent=t};
+const BASE=location.origin+location.pathname;
+const link=s=>BASE+'#spool-'+s.num;
+
+let F=null,auth=null,fs=null,uid=null,unsub=[];
+let spools=[],codes={...SEED},ready=false,mat='All',lowOnly=false,tagOnly=false,cur=null,editing=null,delArm=false;
+
+$('f-mat').innerHTML=MATS.map(m=>`<option>${m}</option>`).join('');
+$('f-level').innerHTML=LEVELS.map(([v,n])=>`<option value="${v}">${n}</option>`).join('');
+
+// ---------- setup & sign-in ----------
+function parseCfg(t){const o={};for(const m of String(t).matchAll(/(\w+)\s*["']?\s*:\s*["']([^"']+)["']/g))o[m[1]]=m[2];return o.apiKey&&o.projectId?o:null}
+function loadCfg(){if(FIREBASE_CONFIG)return FIREBASE_CONFIG;try{return JSON.parse(localStorage.getItem('fbcfg')||'null')}catch{return null}}
+function gate(mode,text){$('app').hidden=true;$('gate').hidden=false;$('gSetup').hidden=mode!=='setup';$('gSign').hidden=mode!=='sign';$('gMsg').textContent=text||''}
+$('gSave').addEventListener('click',()=>{const c=parseCfg($('gCfg').value);if(!c){$('gMsg').textContent='That doesn\'t look like a Firebase config. It should include apiKey and projectId.';return}try{localStorage.setItem('fbcfg',JSON.stringify(c))}catch{}location.reload()});
+
+async function boot(){
+  const cfg=loadCfg();
+  if(!cfg)return gate('setup');
+  try{
+    const [{initializeApp},A,S]=await Promise.all([import(FB+'firebase-app.js'),import(FB+'firebase-auth.js'),import(FB+'firebase-firestore.js')]);
+    F={...A,...S};
+    const app=initializeApp(cfg);
+    auth=A.getAuth(app);
+    try{fs=S.initializeFirestore(app,{localCache:S.persistentLocalCache()})}catch{fs=S.getFirestore(app)}
+  }catch(e){return gate('setup','Could not start Firebase: '+(e.message||e)+'. Check the config and try again.')}
+  $('gIn').addEventListener('click',signIn);
+  F.getRedirectResult(auth).catch(e=>gate('sign','Sign-in failed: '+(e.code||e.message)));
+  F.onAuthStateChanged(auth,u=>{if(u){uid=u.uid;startApp()}else{uid=null;stopApp();gate('sign')}});
+}
+async function signIn(){
+  const p=new F.GoogleAuthProvider();
+  try{await F.signInWithPopup(auth,p)}
+  catch(e){if(/popup/.test(e.code||''))await F.signInWithRedirect(auth,p);else $('gMsg').textContent='Sign-in failed: '+(e.code||e.message)}
+}
+$('outBtn').addEventListener('click',()=>F.signOut(auth));
+
+function stopApp(){unsub.forEach(f=>f());unsub=[];spools=[];ready=false}
+function startApp(){
+  $('gate').hidden=true;$('app').hidden=false;
+  stopApp();
+  const t=setTimeout(()=>{if(!ready)$('sum').textContent='Still connecting… check your internet connection.'},10000);
+  unsub.push(F.onSnapshot(F.collection(fs,'users',uid,'spools'),snap=>{
+    clearTimeout(t);spools=snap.docs.map(d=>({...d.data(),id:d.id}));ready=true;render();route();
+  },err=>{clearTimeout(t);$('sum').textContent='Could not load spools: '+(err.code||err.message)}));
+  unsub.push(F.onSnapshot(F.collection(fs,'users',uid,'barcodes'),snap=>{const c={...SEED};snap.docs.forEach(d=>{c[d.id]=d.data()});codes=c},()=>{}));
+}
+const ref=(col,id)=>F.doc(fs,'users',uid,col,String(id));
+
+// ---------- rendering ----------
+function spoolSvg(hex,level){
+  const t=27*Math.max(0,Math.min(100,level))/100,r=17+t/2;
+  return `<circle cx="50" cy="50" r="46" fill="none" stroke="currentColor" stroke-opacity=".2" stroke-width="5"/>`+
+    (t>0?`<circle cx="50" cy="50" r="${r}" fill="none" stroke="${hexOk(hex)}" stroke-width="${t}"/>`:'')+
+    `<circle cx="50" cy="50" r="15" fill="none" stroke="currentColor" stroke-opacity=".35" stroke-width="3"/><circle cx="50" cy="50" r="5" fill="currentColor" fill-opacity=".35"/>`;
+}
+const byId=id=>spools.find(s=>s.id===id);
+const cardHtml=s=>`<button class="card" data-id="${esc(s.id)}"><svg viewBox="0 0 100 100" aria-hidden="true">${spoolSvg(s.hex,s.usedUp?0:s.level)}</svg><b>${esc(s.color)}</b><span class="meta">${esc(s.brand)} ${esc(s.material)} · #${esc(s.num)}</span><span class="${isLow(s)?'low':'meta'}">${s.usedUp?'Used up':esc(lvName(s.level))+(isLow(s)?' · low':'')}</span>${s.tagged?'':'<span class="meta">No sticker yet</span>'}</button>`;
+
+function render(){
+  if(!ready)return;
+  const act=spools.filter(s=>!s.usedUp),low=act.filter(isLow);
+  const pend=act.filter(s=>s.needsLookup);
+  $('pend').hidden=!pend.length;
+  $('pend').innerHTML=pend.length?`<h2>Unknown barcodes</h2><p class="meta">Open each one and fill in its details. Every spool with that barcode will fill in from then on.</p><div class="plist">${pend.map(s=>`<button data-id="${esc(s.id)}">#${esc(s.num)} · ${esc(s.barcode||'')}</button>`).join('')}</div>`:'';
+  $('sum').textContent=`${act.length} spool${act.length===1?'':'s'} on the shelf · ${low.length} running low`;
+  const ms=['All',...new Set(act.map(s=>s.material))];
+  if(!ms.includes(mat))mat='All';
+  $('mats').innerHTML=ms.map(m=>`<button class="chip" data-m="${esc(m)}" aria-pressed="${m===mat}">${esc(m)}</button>`).join('');
+  const q=$('q').value.trim().toLowerCase();
+  const list=act.filter(s=>(mat==='All'||s.material===mat)&&(!lowOnly||isLow(s))&&(!tagOnly||!s.tagged)&&(!q||[s.brand,s.material,s.color,s.notes,'#'+s.num,s.barcode].join(' ').toLowerCase().includes(q)))
+    .sort((a,b)=>String(a.material).localeCompare(b.material)||String(a.color).localeCompare(b.color));
+  let html=list.length?list.map(cardHtml).join(''):`<div class="empty">${act.length?'No spools match.':'No spools yet. Tap <b>+ Scan spool</b> to add your first one.'}</div>`;
+  if(q)html+=spools.filter(s=>s.usedUp&&('#'+s.num+' '+s.barcode).toLowerCase().includes(q)).map(cardHtml).join('');
+  $('grid').innerHTML=html;
+  const used=spools.length-act.length;
+  $('status').textContent=used?`${used} used-up spool${used===1?'':'s'} hidden. Search a number to find one.`:'';
+  if(cur)showDetail(cur);
+}
+
+function route(){
+  const m=location.hash.match(/^#spool-(\d+)$/);
+  if(m){if(cur!==m[1]){delArm=false;$('dNfcMsg').textContent='';$('d-grams').value=''}cur=m[1];showDetail(cur)}
+  else{cur=null;$('detail').classList.remove('on')}
+}
+function showDetail(id){
+  if($('app').hidden)return;
+  const s=byId(id);$('detail').classList.add('on');
+  if(!s){$('dCtl').hidden=true;$('dNum').textContent='';$('dSvg').innerHTML='';$('dTitle').textContent=ready?'Spool not found':'Loading…';$('dSub').textContent=ready?`No spool #${id} on the shelf. It may have been deleted.`:'';$('dLeft').textContent='';return}
+  $('dCtl').hidden=false;
+  $('dNum').textContent='Spool #'+s.num;
+  $('dSvg').innerHTML=spoolSvg(s.hex,s.usedUp?0:s.level);
+  $('dTitle').textContent=s.color;
+  $('dSub').textContent=`${s.brand} ${s.material}`+(s.barcode?` · barcode ${s.barcode}`:'')+(s.notes?` · ${s.notes}`:'');
+  $('dLeft').textContent=(s.usedUp?'Used up':(LEFT[s.level]||s.level+'% left'))+(s.grams!=null&&s.grams!==''?` · last reading ${s.grams} g`:'')+(s.updated?` · updated ${new Date(s.updated).toLocaleDateString()}`:'');
+  $('dLeft').className=isLow(s)?'low':'';
+  $('dLv').innerHTML=LEVELS.map(([v,n])=>`<button data-l="${v}" aria-pressed="${!s.usedUp&&s.level===v}">${n}</button>`).join('');
+  if(document.activeElement!==$('d-grams')&&$('d-grams').value==='')$('d-grams').value=s.grams??'';
+  $('dLink').textContent=link(s);
+  $('dTagState').textContent=s.tagged?'Attached':'Not attached yet';
+  $('dTag').textContent=s.tagged?'Mark missing':'Mark attached';
+  $('dWrite').hidden=!('NDEFReader' in window);
+  $('dUsed').textContent=s.usedUp?'Put back on shelf':'Mark used up';
+  $('dDel').textContent=delArm?'Tap again to delete':'Delete';
+}
+
+// ---------- saving ----------
+async function save(id,data){try{await F.setDoc(ref('spools',id),data);msg('');return true}catch(e){msg('Could not save: '+(e.code||e.message));return false}}
+async function patch(id,p){const s=byId(id);if(!s)return false;const {id:_,...rest}=s;return save(id,{...rest,...p,updated:Date.now()})}
+const nextNum=()=>Math.max(0,...spools.map(s=>+s.num||0))+1;
+
+// ---------- add / edit form ----------
+function openForm(s){
+  editing=s?s.id:null;$('fMsg').textContent='';scanMsg('');
+  $('fTitle').textContent=s?'Edit spool #'+s.num:'Add spool';
+  $('f-upc').value=s?s.barcode||'':'';
+  $('f-brand').value=s?s.brand:'Inland';$('f-mat').value=s?s.material:'PLA';
+  $('f-color').value=s&&!s.needsLookup?s.color:'';$('f-hex').value=s?hexOk(s.hex):'#2e6f8e';
+  $('f-level').value=String(s&&LEVELS.some(x=>x[0]===s.level)?s.level:100);$('f-notes').value=s?s.notes||'':'';
+  $('form').classList.add('on');$('fForm').scrollTop=0;
+}
+const closeForm=()=>{$('form').classList.remove('on');editing=null};
+function fill(k){$('f-brand').value=k.brand||'Inland';if(MATS.includes(k.material))$('f-mat').value=k.material;$('f-color').value=k.color||'';$('f-hex').value=hexOk(k.hex)}
+function applyCode(raw){
+  const c=norm(raw);
+  if(!c){scanMsg("That doesn't look like a barcode number. Type the digits printed under the barcode.");return}
+  $('f-upc').value=c;
+  const k=codes[c];
+  if(k){fill(k);scanMsg(`Matched: ${k.brand} ${k.material}, ${k.color}. Set the amount and save.`)}
+  else scanMsg('New barcode. Fill in the details once and every spool with this barcode will fill in from now on.');
+}
+$('f-upc').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();applyCode($('f-upc').value)}});
+$('f-upc').addEventListener('input',e=>{if(e.inputType==='insertFromPaste')applyCode($('f-upc').value)});
+$('f-upc').addEventListener('change',()=>{if($('f-upc').value.trim())applyCode($('f-upc').value)});
+
+$('fForm').addEventListener('submit',async e=>{
+  e.preventDefault();
+  if(!ready){$('fMsg').textContent='Still syncing your list. Try again in a moment.';return}
+  const code=norm($('f-upc').value);
+  const data={brand:$('f-brand').value.trim()||'Inland',material:$('f-mat').value,color:$('f-color').value.trim(),hex:hexOk($('f-hex').value),level:+$('f-level').value,notes:$('f-notes').value.trim(),barcode:code||null,needsLookup:false,updated:Date.now()};
+  if(code){const k=codes[code],nk={brand:data.brand,material:data.material,color:data.color,hex:data.hex};if(!k||JSON.stringify(k)!==JSON.stringify(nk)){try{await F.setDoc(ref('barcodes',code),nk)}catch(e){}}
+    spools.filter(s=>s.needsLookup&&s.barcode===code&&s.id!==editing).forEach(s=>patch(s.id,{...nk,needsLookup:false}));}
+  if(editing){const s=byId(editing);if(!s)return closeForm();const {id,...rest}=s;if(await save(editing,{...rest,...data}))closeForm();return}
+  const num=nextNum();
+  if(await save(num,{...data,num,grams:null,usedUp:false,tagged:false,created:Date.now()})){closeForm();$('fForm').reset();location.hash='spool-'+num}
+});
+
+// ---------- live scanner ----------
+let stream=null,scanTimer=null,zxReader=null,onCode=null;
+let zx=null;const loadZx=()=>zx||(zx=new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js';s.onload=ok;s.onerror=no;document.head.appendChild(s)}));
+async function openCam(cb){
+  onCode=cb;$('cam').classList.add('on');$('camMsg').textContent='Point at the striped barcode';$('camTorch').hidden=true;
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false});
+  }catch(e){$('camMsg').textContent='Camera blocked. Allow camera access for this site in Chrome settings, or tap "Type it instead".';return}
+  const v=$('vid');v.srcObject=stream;await v.play().catch(()=>{});
+  const track=stream.getVideoTracks()[0];
+  try{if(track.getCapabilities?.().torch)$('camTorch').hidden=false}catch{}
+  if('BarcodeDetector' in window){
+    let det;try{det=new BarcodeDetector({formats:['upc_a','ean_13','upc_e','ean_8','code_128','code_39','itf','codabar']})}catch{det=null}
+    if(det){
+      const tick=async()=>{if(!stream)return;try{const r=await det.detect(v);const hit=r.find(x=>norm(x.rawValue));if(hit)return got(hit.rawValue)}catch{}scanTimer=setTimeout(tick,150)};
+      tick();return;
+    }
+  }
+  try{await loadZx();zxReader=new ZXing.BrowserMultiFormatReader();zxReader.decodeFromStream(stream,v,(res)=>{if(res&&norm(res.getText()))got(res.getText())})}
+  catch(e){$('camMsg').textContent='Scanner could not start. Tap "Type it instead".'}
+}
+function closeCam(){clearTimeout(scanTimer);scanTimer=null;try{zxReader?.reset()}catch{}zxReader=null;if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}$('vid').srcObject=null;$('cam').classList.remove('on')}
+function got(code){navigator.vibrate?.(60);const cb=onCode;closeCam();cb?.(code)}
+let torch=false;
+$('camTorch').addEventListener('click',async()=>{try{torch=!torch;await stream.getVideoTracks()[0].applyConstraints({advanced:[{torch}]})}catch{}});
+$('camClose').addEventListener('click',closeCam);
+$('camType').addEventListener('click',()=>{closeCam();if(!$('form').classList.contains('on'))openForm(null);setTimeout(()=>$('f-upc').focus(),50)});
+
+// Scan from main page: unknown spool -> open form filled; known -> still open form (it's a new spool)
+function scanThenForm(){openCam(code=>{if(!$('form').classList.contains('on'))openForm(null);applyCode(code)})}
+$('fab').addEventListener('click',scanThenForm);
+$('fScan').addEventListener('click',()=>openCam(applyCode));
+
+// ---------- NFC ----------
+if('NDEFReader' in window)$('readBtn').hidden=false;
+$('dWrite').addEventListener('click',async()=>{
+  const s=byId(cur);if(!s)return;
+  try{
+    const w=new NDEFReader();
+    $('dNfcMsg').textContent='Hold a sticker to the back of your phone…';
+    await w.write({records:[{recordType:'url',data:link(s)}]});
+    $('dNfcMsg').textContent='Sticker written.';navigator.vibrate?.(80);
+    if(!s.tagged)patch(s.id,{tagged:true});
+  }catch(e){$('dNfcMsg').textContent=(e.name==='NotAllowedError'?'NFC permission was denied. Allow NFC for this site in Chrome settings.':'Could not write the sticker: '+(e.message||e.name))}
+});
+let nfcAbort=null;
+$('readBtn').addEventListener('click',async()=>{
+  if(nfcAbort){nfcAbort.abort();nfcAbort=null;$('readBtn').textContent='Tap a sticker';return}
+  try{
+    const r=new NDEFReader();nfcAbort=new AbortController();
+    await r.scan({signal:nfcAbort.signal});
+    $('readBtn').textContent='Listening… tap to stop';
+    r.onreading=e=>{for(const rec of e.message.records){if(rec.recordType==='url'){const u=new TextDecoder().decode(rec.data);const m=u.match(/#spool-(\d+)/);if(m){location.hash='spool-'+m[1];navigator.vibrate?.(60)}}}};
+  }catch(e){nfcAbort=null;$('status').textContent='NFC could not start: '+(e.message||e.name)}
+});
+$('dCopy').addEventListener('click',async()=>{const s=byId(cur);if(!s)return;try{await navigator.clipboard.writeText(link(s));$('dNfcMsg').textContent='Link copied.'}catch{$('dNfcMsg').textContent='Long-press the link below to copy it.'}});
+$('dTag').addEventListener('click',()=>{const s=byId(cur);if(s)patch(cur,{tagged:!s.tagged})});
+
+// ---------- other events ----------
+$('grid').addEventListener('click',e=>{const c=e.target.closest('.card');const s=c&&byId(c.dataset.id);if(s)location.hash='spool-'+s.num});
+$('pend').addEventListener('click',e=>{const b=e.target.closest('[data-id]');const s=b&&byId(b.dataset.id);if(s)location.hash='spool-'+s.num});
+$('mats').addEventListener('click',e=>{const b=e.target.closest('[data-m]');if(b){mat=b.dataset.m;render()}});
+$('lowBtn').addEventListener('click',()=>{lowOnly=!lowOnly;$('lowBtn').setAttribute('aria-pressed',lowOnly);render()});
+$('tagBtn').addEventListener('click',()=>{tagOnly=!tagOnly;$('tagBtn').setAttribute('aria-pressed',tagOnly);render()});
+$('q').addEventListener('input',render);
+$('fClose').addEventListener('click',closeForm);
+$('dClose').addEventListener('click',()=>{history.replaceState(null,'',location.pathname);route()});
+$('detail').addEventListener('click',e=>{if(e.target===$('detail')){history.replaceState(null,'',location.pathname);route()}});
+$('form').addEventListener('click',e=>{if(e.target===$('form'))closeForm()});
+addEventListener('keydown',e=>{if(e.key==='Escape'){if($('cam').classList.contains('on'))closeCam();else if($('form').classList.contains('on'))closeForm();else if(cur){history.replaceState(null,'',location.pathname);route()}}});
+$('dLv').addEventListener('click',e=>{const b=e.target.closest('[data-l]');if(b&&cur)patch(cur,{level:+b.dataset.l,usedUp:false})});
+$('dGramsSave').addEventListener('click',async()=>{if(!cur)return;const v=$('d-grams').value.trim(),n=parseInt(v,10);if(await patch(cur,{grams:v===''||isNaN(n)?null:n}))$('d-grams').blur()});
+$('dEdit').addEventListener('click',()=>{const s=byId(cur);if(s)openForm(s)});
+$('dUsed').addEventListener('click',()=>{const s=byId(cur);if(s)patch(cur,{usedUp:!s.usedUp})});
+$('dDel').addEventListener('click',async()=>{
+  const s=byId(cur);if(!s)return;
+  if(!delArm){delArm=true;showDetail(cur);setTimeout(()=>{delArm=false;if(cur)showDetail(cur)},4000);return}
+  try{await F.deleteDoc(ref('spools',s.id));delArm=false;history.replaceState(null,'',location.pathname);route()}catch(e){msg('Could not delete: '+(e.code||e.message))}
+});
+addEventListener('hashchange',route);
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&stream)closeCam()});
+
+boot();
+</script>
+</body></html>
