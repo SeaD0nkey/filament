@@ -122,6 +122,7 @@ label{display:block;font-size:14px;font-weight:500;margin:14px 0 4px}
 <div class="row" style="margin-top:14px"><button type="button" id="fScan" class="pri">Scan barcode</button><button type="button" id="fRead">Read label</button></div>
 <p class="meta" style="margin:6px 0 0">Scan the price-sticker barcode. If it's a new color, the camera reads the label and matches the color in the filament database.</p>
 <p class="meta" id="fScanMsg" aria-live="polite"></p>
+<details id="fRaw" hidden><summary class="meta">What the camera read</summary><pre id="fRawText" class="meta" style="white-space:pre-wrap;margin:6px 0 0"></pre></details>
 <label for="f-upc">Barcode</label><input id="f-upc" inputmode="numeric" placeholder="Scan, or type the SKU or UPC">
 <label for="f-brand">Brand</label><input id="f-brand" list="brands" value="Inland" required>
 <datalist id="brands"><option>Inland</option><option>Bambu Lab</option><option>Overture</option><option>eSun</option><option>Polymaker</option><option>Hatchbox</option><option>Sunlu</option></datalist>
@@ -283,7 +284,7 @@ const nextNum=()=>Math.max(0,...spools.map(s=>+s.num||0))+1;
 
 // ---------- add / edit form ----------
 function openForm(s){
-  editing=s?s.id:null;$('fMsg').textContent='';scanMsg('');
+  editing=s?s.id:null;$('fMsg').textContent='';scanMsg('');$('fRaw').hidden=true;
   $('fTitle').textContent=s?'Edit spool #'+s.num:'Add spool';
   $('f-upc').value=s?s.barcode||'':'';
   $('f-brand').value=s?s.brand:'Inland';$('f-mat').value=s?s.material:'PLA';
@@ -405,24 +406,53 @@ function matchCatalog(info,text){
   }
   return best?{...best,how:'color name'}:null;
 }
+// Material keyword printed on the label (MATTE PLA, PLA Basics, Silk PLA, PETG...)
+function labelMaterial(text){
+  const t=new Set(toks(text));
+  if(t.has('matte'))return 'PLA Matte';if(t.has('silk'))return 'PLA Silk';if(t.has('petg'))return 'PETG';if(t.has('tpu'))return 'TPU';
+  if(t.has('abs'))return 'ABS';if(t.has('asa'))return 'ASA';if(/pla\s*\+|pla\s*plu/i.test(text))return 'PLA+';if(t.has('basic'))return 'PLA Basic';if(t.has('pla'))return 'PLA';return '';
+}
+function grab(v,maxW,filter){const cv=document.createElement('canvas'),sc=Math.min(1,maxW/v.videoWidth);cv.width=Math.round(v.videoWidth*sc);cv.height=Math.round(v.videoHeight*sc);const g=cv.getContext('2d');g.filter=filter;g.drawImage(v,0,0,cv.width,cv.height);return cv}
+let lastText='';
 async function readLabel(){
   const v=$('vid');if(!stream||!v.videoWidth)return;
-  const cv=document.createElement('canvas'),sc=Math.min(1,1600/v.videoWidth);cv.width=Math.round(v.videoWidth*sc);cv.height=Math.round(v.videoHeight*sc);
-  const g=cv.getContext('2d');g.filter='grayscale(1) contrast(1.4)';g.drawImage(v,0,0,cv.width,cv.height);
+  const shots=[grab(v,2400,'grayscale(1) contrast(1.5)'),grab(v,1600,'grayscale(1) contrast(2) brightness(1.1)')];
   navigator.vibrate?.(40);closeCam();
   if(!$('form').classList.contains('on'))openForm(null);
   scanMsg(worker?'Reading label…':'Reading label… The first time downloads the text reader (about 10 MB), so give it a moment.');
-  let text='';try{text=await ocr(cv)}catch(e){scanMsg('Could not read the label: '+(e.message||e)+'. Type the details instead.');return}
-  const info=parseLabel(text);
+  let text='',info={};
+  try{
+    for(const cv of shots){const t=await ocr(cv);const i=parseLabel(t);const score=(i.color?2:0)+(i.upc?2:0)+(i.printTemp?1:0);
+      if(score>((info.color?2:0)+(info.upc?2:0)+(info.printTemp?1:0))||!text){text=t;info=i}
+      if(info.color&&info.upc)break}
+  }catch(e){scanMsg('Could not read the label: '+(e.message||e)+'. Type the details instead.');return}
+  lastText=text;$('fRaw').hidden=false;$('fRawText').textContent=text||'(nothing readable)';
   if(info.sku&&!norm($('f-upc').value)){if(applyCode(info.sku,true)){scanMsg(`Read SKU ${info.sku}: already known, details filled in.`);return}}
-  const m=matchCatalog(info,text);
-  if(info.upc)$('f-upc2').value=info.upc;
+  if(info.upc){$('f-upc2').value=info.upc;const k=codes[info.upc];if(k){fill(k);scanMsg(`Read UPC ${info.upc}: already known, details filled in.`);return}}
+  const lm=labelMaterial(text);
+  let m=matchCatalog(info,text),note='';
+  if(m&&m.how!=='UPC'&&lm&&lm!=='PLA'&&!toks(m.material).some(w=>toks(lm).includes(w)&&w!=='pla')){
+    // database has this color only in a different line: keep the label's material, borrow the hex as the closest color
+    note=`exact ${lm} ${info.color||m.color} isn't in the database, so the swatch uses ${m.material} ${m.color}`;
+    m={...m,material:lm,color:info.color||m.color,emptyWeight:null};
+  }
   if(m)fill({brand:m.brand,material:m.material,color:m.color,hex:m.hex,emptyWeight:m.emptyWeight});
-  else if(info.color)$('f-color').value=info.color;
+  else{if(info.color)$('f-color').value=info.color;if(lm)$('f-mat').value=lm}
   if(info.printTemp)$('f-temp').value=info.printTemp;if(info.bedTemp)$('f-bed').value=info.bedTemp;
-  const got=[m?`${m.brand} ${m.material}, ${m.color} (database match by ${m.how})`:info.color?`color "${info.color}" (not found in the database, so set the swatch yourself)`:null,info.printTemp&&`print ${info.printTemp}`,info.bedTemp&&`bed ${info.bedTemp}`,info.upc&&`UPC ${info.upc}`].filter(Boolean);
-  scanMsg(got.length?'Read: '+got.join(' · ')+'. Check it, set the amount and save.':"Couldn't make out the label. Try again closer and straight on, with good light, or type the details.");
+  const got=[m?`${m.brand} ${m.material}, ${m.color}`+(note?` (${note})`:` (database match by ${m.how})`):info.color?`color "${info.color}" (not in the database, so set the swatch yourself)`:null,info.printTemp&&`print ${info.printTemp}`,info.bedTemp&&`bed ${info.bedTemp}`,info.upc&&`UPC ${info.upc}`].filter(Boolean);
+  scanMsg(got.length?'Read: '+got.join(' · ')+'. Check it, set the amount and save.':"Couldn't make out the label. Try again a little farther back so the whole sticker is in view, straight on, with good light. Tap \"What the camera read\" below to see what it saw.");
 }
+// Typing or pasting a UPC looks it up too
+function lookupUpc(){
+  const u=norm($('f-upc2').value);if(!u)return;
+  const k=codes[u];if(k){fill(k);scanMsg(`UPC ${u}: already known, details filled in.`);return}
+  const x=catalog?.byUpc[u.replace(/^0+/,'')];
+  if(x){fill({brand:x.brand,material:x.material,color:x.color,hex:x.hex,emptyWeight:x.emptyWeight});scanMsg(`UPC ${u}: found ${x.brand} ${x.material}, ${x.color} in the filament database.`);return}
+  scanMsg(catalog?`UPC ${u} isn't in the filament database yet. Use Read label, or fill it in once and the tracker will remember this UPC.`:'The filament database is still loading. Try again in a moment.');
+}
+$('f-upc2').addEventListener('change',lookupUpc);
+$('f-upc2').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();lookupUpc()}});
+$('f-upc2').addEventListener('input',e=>{if(e.inputType==='insertFromPaste')lookupUpc()});
 
 // ---------- live camera ----------
 let stream=null,scanTimer=null,zxReader=null,camMode='auto';
