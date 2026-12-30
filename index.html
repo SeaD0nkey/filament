@@ -126,7 +126,7 @@ label{display:block;font-size:14px;font-weight:500;margin:14px 0 4px}
 <div class="wrap tabs" role="tablist"><button id="tabShelf" role="tab" aria-selected="true">Shelf</button><button id="tabStats" role="tab" aria-selected="false">Stats</button></div>
 <div id="shelfView">
 <div class="wrap bar" id="filters"><input id="q" type="search" placeholder="Search color, brand, material, SKU" aria-label="Search spools">
-<select id="fShow" aria-label="Show"><option value="all">All spools</option><option value="low">Running low</option><option value="in">In printer</option><option value="tag">Needs sticker</option><option value="lookup">Unknown barcodes</option><option value="used">Used up</option></select>
+<select id="fShow" aria-label="Show"><option value="all">All spools</option><option value="low">Running low</option><option value="in">In printer</option><option value="tag">Needs sticker</option><option value="lookup">Unknown barcodes</option><option value="used">Used up</option><option value="loc">By shelf spot</option></select>
 <select id="fMatSel" aria-label="Material"></select><select id="fBrandSel" aria-label="Brand"></select><button id="readBtn" hidden>Tap a sticker</button></div>
 <main class="wrap"><section id="printer"></section><section id="pend" hidden></section><div id="grid"></div><p id="status" class="meta"></p><div style="height:72px"></div></main>
 </div>
@@ -171,6 +171,7 @@ label{display:block;font-size:14px;font-weight:500;margin:14px 0 4px}
 <label for="f-color">Color</label><div class="row"><input id="f-color" placeholder="e.g. Galaxy Black" required><input id="f-hex" type="color" value="#2e6f8e" aria-label="Color swatch"></div>
 <div class="row" style="align-items:flex-end"><div style="flex:1 1 120px"><label for="f-temp">Print temp</label><input id="f-temp" placeholder="190-230°C"></div><div style="flex:1 1 120px"><label for="f-bed">Bed temp</label><input id="f-bed" placeholder="45-60°C"></div></div>
 <label for="f-upc2">UPC, optional</label><input id="f-upc2" autocapitalize="characters" autocomplete="off" placeholder="From the spool sticker">
+<label for="f-loc">Shelf spot, optional</label><input id="f-loc" type="number" inputmode="numeric" min="1" max="99" placeholder="Number on the shelf tray, e.g. 7">
 <label for="f-level">Amount left</label><select id="f-level"></select>
 <label for="f-notes">Notes, optional</label><textarea id="f-notes" rows="2" placeholder="Storage bin, print temps, etc."></textarea>
 <div class="foot"><button class="pri" type="submit">Save spool</button></div>
@@ -204,7 +205,7 @@ const MATS=['PLA','PLA Basic','PLA+','PLA Matte','PLA Silk','PETG','TPU','ABS','
 const SEED={};
 const CAT_BRANDS=['inland','bambu','sunlu'];   // Open Filament Database brands to load (folder name contains this)
 const OFD='OpenFilamentCollective/open-filament-database';
-const VERSION='v10';
+const VERSION='v11';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const hexOk=h=>/^#[0-9a-f]{6}$/i.test(h||'')?h:'#888888';
@@ -273,7 +274,7 @@ function spoolSvg(hex,level){
     `<circle cx="50" cy="50" r="15" fill="none" stroke="currentColor" stroke-opacity=".35" stroke-width="3"/><circle cx="50" cy="50" r="5" fill="currentColor" fill-opacity=".35"/>`;
 }
 const byId=id=>spools.find(s=>s.id===id);
-const cardHtml=s=>`<button class="card" data-id="${esc(s.id)}">${s.slot&&!s.usedUp?`<span class="badge">In printer · slot ${esc(s.slot)}</span>`:''}<svg viewBox="0 0 100 100" aria-hidden="true">${spoolSvg(s.hex,s.usedUp?0:s.level)}</svg><b>${esc(s.color)}</b><span class="meta">${esc(s.brand)} ${esc(s.material)} · #${esc(s.num)}</span><span class="${isLow(s)?'low':'meta'}">${s.usedUp?'Used up':esc(lvName(s.level))+(isLow(s)?' · low':'')}</span>${s.tagged?'':'<span class="meta">No sticker yet</span>'}</button>`;
+const cardHtml=s=>`<button class="card" data-id="${esc(s.id)}">${s.slot&&!s.usedUp?`<span class="badge">In printer · slot ${esc(s.slot)}</span>`:''}<svg viewBox="0 0 100 100" aria-hidden="true">${spoolSvg(s.hex,s.usedUp?0:s.level)}</svg><b>${esc(s.color)}</b><span class="meta">${esc(s.brand)} ${esc(s.material)} · #${esc(s.num)}</span><span class="${isLow(s)?'low':'meta'}">${s.usedUp?'Used up':esc(lvName(s.level))+(isLow(s)?' · low':'')}</span>${s.loc&&!s.usedUp?`<span class="meta">Shelf spot ${esc(s.loc)}</span>`:''}${s.tagged?'':'<span class="meta">No sticker yet</span>'}</button>`;
 
 function render(){
   if(!ready)return;
@@ -294,8 +295,8 @@ function render(){
   const base=show==='used'?spools.filter(s=>s.usedUp):act;
   const list=base.filter(s=>(mat==='All'||s.material===mat)&&(brandF==='All'||s.brand===brandF)
       &&(show!=='low'||isLow(s))&&(show!=='tag'||!s.tagged)&&(show!=='in'||s.slot)&&(show!=='lookup'||s.needsLookup)
-      &&(!q||[s.brand,s.material,s.color,s.notes,'#'+s.num,s.barcode,s.upc].join(' ').toLowerCase().includes(q)))
-    .sort((a,b)=>show==='in'?(+a.slot)-(+b.slot):String(a.material).localeCompare(b.material)||String(a.color).localeCompare(b.color));
+      &&(!q||[s.brand,s.material,s.color,s.notes,'#'+s.num,s.barcode,s.upc,s.loc?'spot '+s.loc:''].join(' ').toLowerCase().includes(q)))
+    .sort((a,b)=>show==='in'?(+a.slot)-(+b.slot):show==='loc'?((+a.loc||999)-(+b.loc||999)):String(a.material).localeCompare(b.material)||String(a.color).localeCompare(b.color));
   $('grid').innerHTML=list.length?list.map(cardHtml).join(''):`<div class="empty">${spools.length?'No spools match these filters.':'No spools yet. Tap <b>+ Scan spool</b> to add your first one.'}</div>`;
   const used=spools.length-act.length;
   $('status').textContent=used&&show!=='used'?`${used} used-up spool${used===1?'':'s'} hidden. Choose "Used up" in the first dropdown to see them.`:'';
@@ -349,7 +350,7 @@ function showDetail(id){
   const s=byId(id);$('detail').classList.add('on');
   if(!s){$('dCtl').hidden=true;$('dNum').textContent='';$('dSvg').innerHTML='';$('dTitle').textContent=ready?'Spool not found':'Loading…';$('dSub').textContent=ready?`No spool #${id} on the shelf. It may have been deleted.`:'';$('dLeft').textContent='';return}
   $('dCtl').hidden=false;
-  $('dNum').textContent='Spool #'+s.num;
+  $('dNum').textContent='Spool #'+s.num+(s.loc&&!s.usedUp?' · Shelf spot '+s.loc:'');
   $('dSvg').innerHTML=spoolSvg(s.hex,s.usedUp?0:s.level);
   $('dTitle').textContent=s.color;
   $('dSub').textContent=`${s.brand} ${s.material}`+(s.printTemp?` · print ${s.printTemp}`:'')+(s.bedTemp?` · bed ${s.bedTemp}`:'')+(s.barcode?` · SKU ${s.barcode}`:'')+(s.upc?` · UPC ${s.upc}`:'')+(s.notes?` · ${s.notes}`:'');
@@ -381,6 +382,7 @@ function openForm(s){
   $('f-brand').value=s?s.brand:(localStorage.getItem('lastBrand')||'Inland');$('f-mat').value=s?s.material:'PLA';
   $('f-color').value=s&&!s.needsLookup?s.color:'';$('f-hex').value=s?hexOk(s.hex):'#2e6f8e';
   $('f-level').value=String(s&&LEVELS.some(x=>x[0]===s.level)?s.level:100);$('f-notes').value=s?s.notes||'':'';
+  $('f-loc').value=s&&s.loc?s.loc:'';
   $('f-temp').value=s?s.printTemp||'':'';$('f-bed').value=s?s.bedTemp||'':'';$('f-upc2').value=s?s.upc||'':'';
   extra=s&&s.emptyWeight?{emptyWeight:s.emptyWeight}:{};
   $('form').classList.add('on');$('fForm').scrollTop=0;markBrand();
@@ -418,6 +420,8 @@ $('fForm').addEventListener('submit',async e=>{
   const code=norm($('f-upc').value),upc=norm($('f-upc2').value);
   const data={brand:$('f-brand').value.trim()||'Inland',material:$('f-mat').value.trim()||'PLA',color:$('f-color').value.trim(),hex:hexOk($('f-hex').value),level:+$('f-level').value,notes:$('f-notes').value.trim(),
     printTemp:$('f-temp').value.trim(),bedTemp:$('f-bed').value.trim(),upc:upc||null,emptyWeight:extra.emptyWeight||null,barcode:code||null,needsLookup:false,updated:Date.now()};
+  const loc=parseInt($('f-loc').value,10);data.loc=isNaN(loc)?null:loc;
+  if(data.loc){const o=spools.find(x=>!x.usedUp&&+x.loc===data.loc&&x.id!==editing);if(o){$('fMsg').textContent=`Shelf spot ${data.loc} already has #${o.num} ${o.color}. Pick another spot, or move that spool first.`;toast($('fMsg').textContent);return}}
   const nk={brand:data.brand,material:data.material,color:data.color,hex:data.hex,printTemp:data.printTemp,bedTemp:data.bedTemp,upc:data.upc,emptyWeight:data.emptyWeight};
   for(const c of [code,upc]){if(!c)continue;const k=codes[c];if(!k||JSON.stringify(k)!==JSON.stringify(nk)){try{await F.setDoc(ref('barcodes',c),nk)}catch(e){}}}
   if(code)spools.filter(s=>s.needsLookup&&s.barcode===code&&s.id!==editing).forEach(s=>patch(s.id,{...nk,needsLookup:false}));
@@ -696,7 +700,7 @@ $('dGramsSave').addEventListener('click',async()=>{
   if(g!=null&&s.emptyWeight){const left=g-s.emptyWeight,full=1000;const pct=left/full*100;p.level=pct>87?100:pct>62?75:pct>37?50:pct>15?25:10}
   if(await patch(cur,p))$('d-grams').blur()});
 $('dEdit').addEventListener('click',()=>{const s=byId(cur);if(s)openForm(s)});
-$('dUsed').addEventListener('click',()=>{const s=byId(cur);if(s)patch(cur,s.usedUp?{usedUp:false}:{usedUp:true,slot:null})});
+$('dUsed').addEventListener('click',()=>{const s=byId(cur);if(s)patch(cur,s.usedUp?{usedUp:false}:{usedUp:true,slot:null,loc:null})});
 $('dSlots').addEventListener('click',async e=>{
   const b=e.target.closest('[data-slot]');const s=byId(cur);if(!b||!s)return;
   const n=+b.dataset.slot;
