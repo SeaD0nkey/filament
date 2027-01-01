@@ -143,6 +143,9 @@ label{display:block;font-size:14px;font-weight:500;margin:14px 0 4px}
 <div class="lv" id="dLv"></div>
 <label for="d-grams">Reading from your scale, optional</label>
 <div class="row"><input id="d-grams" type="number" inputmode="numeric" placeholder="e.g. 640"><button id="dGramsSave">Save</button></div>
+<div style="margin-top:16px"><div class="top"><strong>Shelf spot</strong><span class="meta" id="dLocState"></span></div>
+<div class="row" style="margin-top:6px"><input id="d-loc" type="number" inputmode="numeric" min="1" max="99" placeholder="Tray number, e.g. 7" style="flex:1 1 140px;min-height:44px;border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:var(--bg)"><button id="dLocSave">Save</button><button id="dLocClear">Clear</button></div>
+<p class="meta" id="dLocMsg" aria-live="polite"></p></div>
 <div style="margin-top:16px"><div class="top"><strong>In printer</strong><span class="meta" id="dSlotState"></span></div>
 <div class="sl" id="dSlots"></div>
 <p class="meta" id="dSlotMsg" aria-live="polite"></p></div>
@@ -205,7 +208,7 @@ const MATS=['PLA','PLA Basic','PLA+','PLA Matte','PLA Silk','PETG','TPU','ABS','
 const SEED={};
 const CAT_BRANDS=['inland','bambu','sunlu'];   // Open Filament Database brands to load (folder name contains this)
 const OFD='OpenFilamentCollective/open-filament-database';
-const VERSION='v11';
+const VERSION='v12';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const hexOk=h=>/^#[0-9a-f]{6}$/i.test(h||'')?h:'#888888';
@@ -342,7 +345,7 @@ try{if(localStorage.getItem('tab')==='stats')setTab('stats')}catch{}
 
 function route(){
   const m=location.hash.match(/^#spool-(\d+)$/);
-  if(m){if(cur!==m[1]){delArm=false;slotArm=null;$('dSlotMsg').textContent='';$('dNfcMsg').textContent='';$('d-grams').value=''}cur=m[1];showDetail(cur)}
+  if(m){if(cur!==m[1]){delArm=false;slotArm=null;$('dSlotMsg').textContent='';$('dLocMsg').textContent='';$('dNfcMsg').textContent='';$('d-grams').value=''}cur=m[1];showDetail(cur)}
   else{cur=null;$('detail').classList.remove('on')}
 }
 function showDetail(id){
@@ -361,6 +364,8 @@ function showDetail(id){
   if(document.activeElement!==$('d-grams')&&$('d-grams').value==='')$('d-grams').value=s.grams??'';
   $('dLink').textContent=link(s);
   $('dTagState').textContent=s.tagged?'Attached':'Not attached yet';
+  $('dLocState').textContent=s.loc?'Spot '+s.loc:'Not set';
+  if(document.activeElement!==$('d-loc'))$('d-loc').value=s.loc||'';
   $('dSlotState').textContent=s.slot?'Slot '+s.slot:'Not loaded';
   $('dSlots').innerHTML=Array.from({length:4},(_,i)=>{const o=spools.find(x=>!x.usedUp&&+x.slot===i+1&&x.id!==s.id);return `<button data-slot="${i+1}" aria-pressed="${+s.slot===i+1}">${i+1}${o?' •':''}</button>`}).join('')+`<button data-slot="0" aria-pressed="${!s.slot}">Out</button>`;
   $('dTag').textContent=s.tagged?'Mark missing':'Mark attached';
@@ -701,6 +706,14 @@ $('dGramsSave').addEventListener('click',async()=>{
   if(await patch(cur,p))$('d-grams').blur()});
 $('dEdit').addEventListener('click',()=>{const s=byId(cur);if(s)openForm(s)});
 $('dUsed').addEventListener('click',()=>{const s=byId(cur);if(s)patch(cur,s.usedUp?{usedUp:false}:{usedUp:true,slot:null,loc:null})});
+async function saveLoc(v){
+  const s=byId(cur);if(!s)return;
+  if(v!=null){const o=spools.find(x=>!x.usedUp&&+x.loc===v&&x.id!==s.id);if(o){$('dLocMsg').textContent=`Spot ${v} already has #${o.num} ${o.color}. Clear that one first.`;return}}
+  $('dLocMsg').textContent='';if(await patch(s.id,{loc:v}))$('d-loc').blur();
+}
+$('dLocSave').addEventListener('click',()=>{const n=parseInt($('d-loc').value,10);if(isNaN(n)||n<1){$('dLocMsg').textContent='Enter the number on the tray slot.';return}saveLoc(n)});
+$('d-loc').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('dLocSave').click()}});
+$('dLocClear').addEventListener('click',()=>{$('d-loc').value='';saveLoc(null)});
 $('dSlots').addEventListener('click',async e=>{
   const b=e.target.closest('[data-slot]');const s=byId(cur);if(!b||!s)return;
   const n=+b.dataset.slot;
