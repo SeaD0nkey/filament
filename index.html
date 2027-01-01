@@ -130,7 +130,7 @@ label{display:block;font-size:14px;font-weight:500;margin:14px 0 4px}
 <select id="fMatSel" aria-label="Material"></select><select id="fBrandSel" aria-label="Brand"></select><button id="readBtn" hidden>Tap a sticker</button></div>
 <main class="wrap"><section id="printer"></section><section id="pend" hidden></section><div id="grid"></div><p id="status" class="meta"></p><div style="height:72px"></div></main>
 </div>
-<main class="wrap" id="statsView" hidden><div id="stats"></div>
+<main class="wrap" id="statsView" hidden><div class="row" style="justify-content:flex-end;margin-bottom:12px"><button id="csvBtn">Export to CSV</button></div><div id="stats"></div>
 <p class="meta" style="margin:24px 0 72px"><span id="catMsg">Filament database: loading…</span> <button id="catBtn" class="meta" style="border:0;min-height:32px;padding:0 6px;text-decoration:underline">Refresh</button></p></main>
 <button id="fab" class="pri">+ Scan spool</button>
 </div>
@@ -208,7 +208,7 @@ const MATS=['PLA','PLA Basic','PLA+','PLA Matte','PLA Silk','PETG','TPU','ABS','
 const SEED={};
 const CAT_BRANDS=['inland','bambu','sunlu'];   // Open Filament Database brands to load (folder name contains this)
 const OFD='OpenFilamentCollective/open-filament-database';
-const VERSION='v13';
+const VERSION='v14';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const hexOk=h=>/^#[0-9a-f]{6}$/i.test(h||'')?h:'#888888';
@@ -336,6 +336,21 @@ function renderStats(){
   </div>
   <p class="meta" style="margin-top:18px">Filament amounts use your scale reading minus the empty spool when you've weighed a spool, otherwise the Full / ¾ / ½ / ¼ level of a 1 kg spool.</p>`;
 }
+// Backup: every spool, used-up ones included, as a spreadsheet file
+function exportCsv(){
+  const cols=[['Spool #','num'],['Brand','brand'],['Material','material'],['Color','color'],['Color hex','hex'],['Amount left',s=>s.usedUp?'Used up':lvName(s.level)],
+    ['Est. grams left',s=>estG(s)],['Scale reading (g)','grams'],['Empty spool (g)','emptyWeight'],['Print temp','printTemp'],['Bed temp','bedTemp'],
+    ['SKU / barcode','barcode'],['UPC','upc'],['Shelf spot','loc'],['AMS slot','slot'],['NFC sticker',s=>s.tagged?'Yes':'No'],
+    ['Used up',s=>s.usedUp?'Yes':'No'],['Notes','notes'],['Added',s=>s.created?new Date(s.created).toLocaleDateString():''],['Last updated',s=>s.updated?new Date(s.updated).toLocaleDateString():'']];
+  const q=v=>{v=v==null?'':String(v);return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
+  const rows=[...spools].sort((a,b)=>(+a.num)-(+b.num)).map(s=>cols.map(([,k])=>q(typeof k==='function'?k(s):s[k])).join(','));
+  const csv='\ufeff'+[cols.map(c=>q(c[0])).join(','),...rows].join('\r\n');
+  const d=new Date(),ds=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download=`filament-${ds}.csv`;
+  document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000);
+  toast(`Exported ${spools.length} spool${spools.length===1?'':'s'}.`);
+}
+$('csvBtn').addEventListener('click',exportCsv);
 function setTab(t){tab=t;try{localStorage.setItem('tab',t)}catch{}
   $('tabShelf').setAttribute('aria-selected',t==='shelf');$('tabStats').setAttribute('aria-selected',t==='stats');
   $('shelfView').hidden=t!=='shelf';$('statsView').hidden=t!=='stats';$('fab').hidden=t!=='shelf';renderStats()}
