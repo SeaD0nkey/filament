@@ -146,7 +146,7 @@ label{display:block;font-size:14px;font-weight:500;margin:14px 0 4px}
 <div style="margin-top:16px"><div class="top"><strong>Shelf spot</strong><span class="meta" id="dLocState"></span></div>
 <div class="row" style="margin-top:6px"><input id="d-loc" type="number" inputmode="numeric" min="1" max="99" placeholder="Tray number, e.g. 7" style="flex:1 1 140px;min-height:44px;border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:var(--bg)"><button id="dLocSave">Save</button><button id="dLocClear">Clear</button></div>
 <p class="meta" id="dLocMsg" aria-live="polite"></p></div>
-<div style="margin-top:16px"><div class="top"><strong>In printer</strong><span class="meta" id="dSlotState"></span></div>
+<div style="margin-top:16px"><div class="top"><strong>AMS slot (in the printer)</strong><span class="meta" id="dSlotState"></span></div>
 <div class="sl" id="dSlots"></div>
 <p class="meta" id="dSlotMsg" aria-live="polite"></p></div>
 <div class="nfc">
@@ -208,7 +208,7 @@ const MATS=['PLA','PLA Basic','PLA+','PLA Matte','PLA Silk','PETG','TPU','ABS','
 const SEED={};
 const CAT_BRANDS=['inland','bambu','sunlu'];   // Open Filament Database brands to load (folder name contains this)
 const OFD='OpenFilamentCollective/open-filament-database';
-const VERSION='v12';
+const VERSION='v13';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const hexOk=h=>/^#[0-9a-f]{6}$/i.test(h||'')?h:'#888888';
@@ -277,16 +277,16 @@ function spoolSvg(hex,level){
     `<circle cx="50" cy="50" r="15" fill="none" stroke="currentColor" stroke-opacity=".35" stroke-width="3"/><circle cx="50" cy="50" r="5" fill="currentColor" fill-opacity=".35"/>`;
 }
 const byId=id=>spools.find(s=>s.id===id);
-const cardHtml=s=>`<button class="card" data-id="${esc(s.id)}">${s.slot&&!s.usedUp?`<span class="badge">In printer · slot ${esc(s.slot)}</span>`:''}<svg viewBox="0 0 100 100" aria-hidden="true">${spoolSvg(s.hex,s.usedUp?0:s.level)}</svg><b>${esc(s.color)}</b><span class="meta">${esc(s.brand)} ${esc(s.material)} · #${esc(s.num)}</span><span class="${isLow(s)?'low':'meta'}">${s.usedUp?'Used up':esc(lvName(s.level))+(isLow(s)?' · low':'')}</span>${s.loc&&!s.usedUp?`<span class="meta">Shelf spot ${esc(s.loc)}</span>`:''}${s.tagged?'':'<span class="meta">No sticker yet</span>'}</button>`;
+const cardHtml=s=>`<button class="card" data-id="${esc(s.id)}">${s.slot&&!s.usedUp?`<span class="badge">In AMS slot ${esc(s.slot)}</span>`:''}<svg viewBox="0 0 100 100" aria-hidden="true">${spoolSvg(s.hex,s.usedUp?0:s.level)}</svg><b>${esc(s.color)}</b><span class="meta">${esc(s.brand)} ${esc(s.material)} · #${esc(s.num)}</span><span class="${isLow(s)?'low':'meta'}">${s.usedUp?'Used up':esc(lvName(s.level))+(isLow(s)?' · low':'')}</span>${s.loc&&!s.usedUp?`<span class="meta">Shelf spot ${esc(s.loc)}${s.slot?' (box)':''}</span>`:''}${s.tagged?'':'<span class="meta">No sticker yet</span>'}</button>`;
 
 function render(){
   if(!ready)return;
   const act=spools.filter(s=>!s.usedUp),low=act.filter(isLow);
   const pend=act.filter(s=>s.needsLookup);
   const SL=4;
-  $('printer').innerHTML=`<h2>In the printer</h2><div class="slots">${Array.from({length:SL},(_,i)=>{const x=act.find(s=>+s.slot===i+1);
-    return x?`<button class="slot" data-id="${esc(x.id)}"><span class="meta">Slot ${i+1}</span><svg viewBox="0 0 100 100" aria-hidden="true">${spoolSvg(x.hex,x.level)}</svg><b>${esc(x.color)}</b><span class="meta">${esc(x.material)} · #${esc(x.num)}</span></button>`
-            :`<div class="slot"><span class="meta">Slot ${i+1}</span><span class="meta" style="margin-top:auto;margin-bottom:auto">Empty</span></div>`}).join('')}</div>`;
+  $('printer').innerHTML=`<h2>In the AMS</h2><div class="slots">${Array.from({length:SL},(_,i)=>{const x=act.find(s=>+s.slot===i+1);
+    return x?`<button class="slot" data-id="${esc(x.id)}"><span class="meta">AMS ${i+1}</span><svg viewBox="0 0 100 100" aria-hidden="true">${spoolSvg(x.hex,x.level)}</svg><b>${esc(x.color)}</b><span class="meta">${esc(x.material)} · #${esc(x.num)}</span></button>`
+            :`<div class="slot"><span class="meta">AMS ${i+1}</span><span class="meta" style="margin-top:auto;margin-bottom:auto">Empty</span></div>`}).join('')}</div>`;
   $('pend').hidden=!pend.length;
   $('pend').innerHTML=pend.length?`<h2>Unknown barcodes</h2><p class="meta">Open each one and fill in its details. Every spool with that barcode will fill in from then on.</p><div class="plist">${pend.map(s=>`<button data-id="${esc(s.id)}">#${esc(s.num)} · ${esc(s.barcode||'')}</button>`).join('')}</div>`:'';
   $('sum').textContent=`${act.length} spool${act.length===1?'':'s'} on the shelf · ${low.length} running low`;
@@ -366,7 +366,7 @@ function showDetail(id){
   $('dTagState').textContent=s.tagged?'Attached':'Not attached yet';
   $('dLocState').textContent=s.loc?'Spot '+s.loc:'Not set';
   if(document.activeElement!==$('d-loc'))$('d-loc').value=s.loc||'';
-  $('dSlotState').textContent=s.slot?'Slot '+s.slot:'Not loaded';
+  $('dSlotState').textContent=s.slot?'AMS slot '+s.slot:'Not loaded';
   $('dSlots').innerHTML=Array.from({length:4},(_,i)=>{const o=spools.find(x=>!x.usedUp&&+x.slot===i+1&&x.id!==s.id);return `<button data-slot="${i+1}" aria-pressed="${+s.slot===i+1}">${i+1}${o?' •':''}</button>`}).join('')+`<button data-slot="0" aria-pressed="${!s.slot}">Out</button>`;
   $('dTag').textContent=s.tagged?'Mark missing':'Mark attached';
   $('dWrite').hidden=!('NDEFReader' in window);
